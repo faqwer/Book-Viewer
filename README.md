@@ -1,1 +1,291 @@
-# Book-Viewer
+# Book Viewer - 빌드 및 실행 가이드
+
+## 1. 개발 중 실행
+
+개발할 때는 프로젝트 폴더에서 다음 명령어를 사용합니다.
+
+```bash
+dotnet run
+```
+
+소스 코드를 수정하면서 테스트할 때 사용하는 방법입니다.
+
+---
+
+## 2. Release 실행파일 만들기
+
+배포용 실행파일을 만들려면 다음 명령어를 사용합니다.
+
+```bash
+dotnet publish -c Release -r win-x64 --self-contained true
+```
+
+빌드가 완료되면 다음 폴더에 배포 파일이 생성됩니다.
+
+```text
+bin/
+└── Release/
+    └── net8.0-windows/
+        └── win-x64/
+            └── publish/
+```
+
+`net8.0-windows` 부분은 프로젝트에서 사용하는 .NET 버전에 따라 달라질 수 있습니다.
+
+---
+
+## 3. 단일 EXE 파일로 만들기
+
+다른 파일 없이 하나의 실행파일로 배포하고 싶다면 다음 명령어를 사용합니다.
+
+```bash
+dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+```
+
+빌드가 완료되면:
+
+```text
+bin/
+└── Release/
+    └── net8.0-windows/
+        └── win-x64/
+            └── publish/
+                └── Book_Viewer.exe
+```
+
+형태로 생성됩니다.
+
+> 프로젝트 이름에 따라 EXE 파일 이름은 달라질 수 있습니다.
+
+---
+
+## 4. .NET 설치가 없는 PC에서도 실행하기
+
+다음 옵션을 사용하면 .NET Runtime이 설치되지 않은 Windows PC에서도 실행할 수 있습니다.
+
+```bash
+--self-contained true
+```
+
+따라서 배포용으로는 다음 명령어를 권장합니다.
+
+```bash
+dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+```
+
+일반적인 Intel/AMD 기반 Windows PC를 대상으로 하는 경우 `win-x64`를 사용합니다.
+
+---
+
+## 5. 다른 CPU 아키텍처
+
+### 일반적인 Intel / AMD Windows
+
+```bash
+-r win-x64
+```
+
+### ARM64 Windows
+
+```bash
+-r win-arm64
+```
+
+ARM64용으로 빌드하려면:
+
+```bash
+dotnet publish -c Release -r win-arm64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+```
+
+---
+
+## 6. 배포할 파일
+
+단일 EXE 방식으로 빌드했다면 다음 파일을 배포하면 됩니다.
+
+```text
+publish/
+└── Book_Viewer.exe
+```
+
+다른 Windows PC로 EXE를 복사해서 실행할 수 있습니다.
+
+---
+
+## 7. 빌드 결과 삭제
+
+빌드 결과를 깨끗하게 삭제하려면:
+
+```bash
+dotnet clean
+```
+
+필요하다면 `bin`과 `obj` 폴더를 직접 삭제해도 됩니다.
+
+PowerShell:
+
+```powershell
+Remove-Item -Recurse -Force bin, obj
+```
+
+---
+
+## 8. 권장 배포 명령어
+
+현재 Book Viewer 프로젝트의 일반적인 Windows 배포에는 다음 명령어를 권장합니다.
+
+```bash
+dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+```
+
+### 옵션 설명
+
+| 옵션                                          | 설명                      |
+| ------------------------------------------- | ----------------------- |
+| `-c Release`                                | Release 모드로 빌드          |
+| `-r win-x64`                                | 64비트 Windows용           |
+| `--self-contained true`                     | .NET Runtime 포함         |
+| `PublishSingleFile=true`                    | 하나의 EXE로 패키징            |
+| `IncludeNativeLibrariesForSelfExtract=true` | 필요한 네이티브 라이브러리도 EXE에 포함 |
+
+---
+
+## 9. Git에 빌드 파일 올리지 않기
+
+빌드 결과물은 Git에 올릴 필요가 없습니다.
+
+프로젝트 루트에 `.gitignore` 파일을 만들고 다음 내용을 사용합니다.
+
+```gitignore
+# ================================
+# .NET / Visual Studio
+# ================================
+
+# Build output
+[Bb]in/
+[Oo]bj/
+
+# Publish output
+publish/
+[Pp]ublish/
+
+# Visual Studio
+.vs/
+
+# Visual Studio user-specific files
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Visual Studio Code
+.vscode/
+
+# Rider
+.idea/
+
+# ReSharper
+_ReSharper*/
+*.[Rr]e[Ss]harper
+*.DotSettings.user
+
+# NuGet
+*.nupkg
+*.snupkg
+packages/
+
+# Test results
+TestResults/
+[Tt]est[Rr]esult*/
+
+# Logs
+*.log
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.temp
+
+# Generated files
+GeneratedFiles/
+
+# Deployment / installer output
+[Oo]utput/
+[Dd]ist/
+[Release]/
+
+# Single-file executable generated in project root
+*.exe
+*.dll
+```
+
+> `*.dll`은 프로젝트 루트에 생성된 빌드 결과가 Git에 들어가는 것을 방지하기 위한 것입니다. NuGet 패키지나 소스 코드에 포함되어야 하는 DLL을 직접 관리하는 경우에는 이 규칙을 조정해야 합니다.
+
+---
+
+## 10. Git에서 이미 추적 중인 빌드 파일이 있다면
+
+`.gitignore`를 추가해도 **이미 Git이 추적하고 있는 파일은 자동으로 제거되지 않습니다.**
+
+이미 `bin`, `obj`, `publish` 등을 Git에 추가했다면 다음 명령어를 사용합니다.
+
+```bash
+git rm -r --cached bin obj publish
+```
+
+그 다음:
+
+```bash
+git add .gitignore
+git commit -m "chore: ignore build outputs"
+git push
+```
+
+이후부터는 빌드 결과물이 로컬에 생성되어도 Git에 올라가지 않습니다.
+
+---
+
+## 11. 기본 개발 → 배포 과정
+
+### 개발
+
+```bash
+dotnet run
+```
+
+### 배포용 EXE 생성
+
+```bash
+dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+```
+
+### EXE 위치
+
+```text
+bin/Release/<target-framework>/win-x64/publish/
+```
+
+### Git에는
+
+```text
+소스 코드
+프로젝트 파일
+설정 파일
+README
+.gitignore
+```
+
+등을 올리고,
+
+```text
+bin/
+obj/
+publish/
+*.exe
+*.dll
+```
+
+등의 빌드 결과물은 올리지 않습니다.

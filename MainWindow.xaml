@@ -1,0 +1,939 @@
+﻿<Window x:Class="Book_Viewer.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="BOOK VIEWER"
+        Foreground="{DynamicResource ThemeForegroundBrush}"
+        Width="1400"
+        Height="850"
+        MinWidth="200"
+        MinHeight="100"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="CanResize"
+        WindowStyle="None"
+        Background="Transparent"
+        KeyDown="Window_KeyDown"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <WindowChrome.WindowChrome>
+        <shell:WindowChrome
+            CaptionHeight="40"
+            ResizeBorderThickness="6"
+            GlassFrameThickness="0"
+            CornerRadius="0"
+            UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+
+
+        <!-- ============================= -->
+        <!-- THEME -->
+        <!-- ============================= -->
+
+        <SolidColorBrush x:Key="ThemeWindowBackgroundBrush"
+                         Color="#181818"/>
+
+        <SolidColorBrush x:Key="ThemePanelBackgroundBrush"
+                         Color="#202020"/>
+
+        <SolidColorBrush x:Key="ThemePanelSecondaryBrush"
+                         Color="#292929"/>
+
+        <SolidColorBrush x:Key="ThemeBorderBrush"
+                         Color="#303030"/>
+
+        <SolidColorBrush x:Key="ThemeBorderLightBrush"
+                         Color="#383838"/>
+
+        <SolidColorBrush x:Key="ThemeTitleBarBackgroundBrush"
+                         Color="#181818"/>
+
+        <SolidColorBrush x:Key="ThemeTitleBarForegroundBrush"
+                         Color="#EEEEEE"/>
+
+        <SolidColorBrush x:Key="ThemeTitleBarHoverBrush"
+                         Color="#303030"/>
+
+        <SolidColorBrush x:Key="ThemeForegroundBrush"
+                         Color="#EEEEEE"/>
+
+        <SolidColorBrush x:Key="ThemeTextPrimaryBrush"
+                         Color="#EEEEEE"/>
+
+        <SolidColorBrush x:Key="ThemeTextSecondaryBrush"
+                         Color="#CCCCCC"/>
+
+        <SolidColorBrush x:Key="ThemeTextTertiaryBrush"
+                         Color="#999999"/>
+
+        <SolidColorBrush x:Key="ThemeTextMutedBrush"
+                         Color="#777777"/>
+
+        <SolidColorBrush x:Key="ThemeTextDisabledBrush"
+                         Color="#555555"/>
+
+        <SolidColorBrush x:Key="ThemeReaderBackgroundBrush"
+                         Color="#181818"/>
+
+        <SolidColorBrush x:Key="ThemeReaderTextBrush"
+                         Color="#DADADA"/>
+
+        <SolidColorBrush x:Key="ThemeButtonBackgroundBrush"
+                         Color="Transparent"/>
+
+        <SolidColorBrush x:Key="ThemeButtonHoverBrush"
+                         Color="#303030"/>
+
+        <SolidColorBrush x:Key="ThemeButtonForegroundBrush"
+                         Color="#EEEEEE"/>
+
+        <SolidColorBrush x:Key="ThemeSelectedBrush"
+                         Color="#383838"/>
+
+        <SolidColorBrush x:Key="ThemeCardBackgroundBrush"
+                         Color="#292929"/>
+
+        <SolidColorBrush x:Key="ThemeBottomBarBackgroundBrush"
+                         Color="#202020"/>
+
+
+        <!-- ============================= -->
+        <!-- ICON BUTTON -->
+        <!-- ============================= -->
+
+        <Style x:Key="IconButton"
+               TargetType="Button">
+
+            <Setter Property="Background"
+                    Value="{DynamicResource ThemeButtonBackgroundBrush}"/>
+
+            <Setter Property="Foreground"
+                    Value="{DynamicResource ThemeButtonForegroundBrush}"/>
+
+            <Setter Property="BorderThickness"
+                    Value="0"/>
+
+            <Setter Property="Padding"
+                    Value="10"/>
+
+            <Setter Property="FontSize"
+                    Value="15"/>
+
+            <Setter Property="Cursor"
+                    Value="Hand"/>
+
+            <Setter Property="Focusable"
+                    Value="False"/>
+
+            <Setter Property="HorizontalContentAlignment"
+                    Value="Center"/>
+
+            <Setter Property="VerticalContentAlignment"
+                    Value="Center"/>
+
+            <Style.Triggers>
+
+                <Trigger Property="IsMouseOver"
+                         Value="True">
+
+                    <Setter Property="Background"
+                            Value="{DynamicResource ThemeButtonHoverBrush}"/>
+
+                </Trigger>
+
+            </Style.Triggers>
+
+        </Style>
+
+
+        <!-- ============================= -->
+        <!-- SIDE BUTTON -->
+        <!-- ============================= -->
+
+        <Style x:Key="SideButton"
+               TargetType="Button">
+
+            <Setter Property="Background"
+                    Value="{DynamicResource ThemeButtonBackgroundBrush}"/>
+
+            <Setter Property="Foreground"
+                    Value="{DynamicResource ThemeButtonForegroundBrush}"/>
+
+            <Setter Property="BorderThickness"
+                    Value="0"/>
+
+            <Setter Property="Padding"
+                    Value="14,10"/>
+
+            <Setter Property="HorizontalContentAlignment"
+                    Value="Left"/>
+
+            <Setter Property="Cursor"
+                    Value="Hand"/>
+
+            <Setter Property="Focusable"
+                    Value="False"/>
+
+            <Style.Triggers>
+
+                <Trigger Property="IsMouseOver"
+                         Value="True">
+
+                    <Setter Property="Background"
+                            Value="{DynamicResource ThemeButtonHoverBrush}"/>
+
+                </Trigger>
+
+            </Style.Triggers>
+
+        </Style>
+
+
+        <!-- ============================= -->
+        <!-- BOOKMARK -->
+        <!-- ============================= -->
+
+        <Style x:Key="BookmarkItemStyle"
+               TargetType="ListBoxItem">
+
+            <Setter Property="Padding"
+                    Value="10"/>
+
+            <Setter Property="Margin"
+                    Value="6,2"/>
+
+            <Setter Property="Background"
+                    Value="Transparent"/>
+
+            <Setter Property="Foreground"
+                    Value="{DynamicResource ThemeForegroundBrush}"/>
+
+            <Setter Property="HorizontalContentAlignment"
+                    Value="Stretch"/>
+
+            <Setter Property="Cursor"
+                    Value="Hand"/>
+
+            <Style.Triggers>
+
+                <Trigger Property="IsMouseOver"
+                         Value="True">
+
+                    <Setter Property="Background"
+                            Value="{DynamicResource ThemeButtonHoverBrush}"/>
+
+                </Trigger>
+
+                <Trigger Property="IsSelected"
+                         Value="True">
+
+                    <Setter Property="Background"
+                            Value="{DynamicResource ThemeSelectedBrush}"/>
+
+                </Trigger>
+
+            </Style.Triggers>
+
+        </Style>
+
+
+        <!-- ============================= -->
+        <!-- BOOK LIST -->
+        <!-- ============================= -->
+
+        <Style x:Key="BookItemStyle"
+               TargetType="ListBoxItem">
+
+            <Setter Property="Padding"
+                    Value="14,10"/>
+
+            <Setter Property="Margin"
+                    Value="6,2"/>
+
+            <Setter Property="Background"
+                    Value="Transparent"/>
+
+            <Setter Property="Foreground"
+                    Value="{DynamicResource ThemeTextSecondaryBrush}"/>
+
+            <Setter Property="HorizontalContentAlignment"
+                    Value="Stretch"/>
+
+            <Setter Property="Cursor"
+                    Value="Hand"/>
+
+            <Style.Triggers>
+
+                <Trigger Property="IsMouseOver"
+                         Value="True">
+
+                    <Setter Property="Background"
+                            Value="{DynamicResource ThemeButtonHoverBrush}"/>
+
+                </Trigger>
+
+                <Trigger Property="IsSelected"
+                         Value="True">
+
+                    <Setter Property="Background"
+                            Value="{DynamicResource ThemeSelectedBrush}"/>
+
+                    <Setter Property="Foreground"
+                            Value="{DynamicResource ThemeTextPrimaryBrush}"/>
+
+                </Trigger>
+
+            </Style.Triggers>
+
+        </Style>
+
+    </Window.Resources>
+
+
+    <!-- ============================= -->
+    <!-- ROOT -->
+    <!-- ============================= -->
+
+    <Grid x:Name="Root">
+
+        <Grid.RowDefinitions>
+            <RowDefinition Height="40"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <Grid.ColumnDefinitions>
+
+            <ColumnDefinition x:Name="LibraryColumn"
+                              Width="250"/>
+
+            <ColumnDefinition Width="*"/>
+
+            <ColumnDefinition x:Name="SettingsColumn"
+                              Width="270"/>
+
+        </Grid.ColumnDefinitions>
+
+
+        <!-- ============================= -->
+        <!-- TITLE BAR -->
+        <!-- ============================= -->
+
+        <Grid x:Name="TitleBar"
+              Grid.Row="0"
+              Grid.Column="0"
+              Grid.ColumnSpan="3"
+              Height="40"
+              Background="{DynamicResource ThemeTitleBarBackgroundBrush}"
+              Panel.ZIndex="1000"
+              shell:WindowChrome.IsHitTestVisibleInChrome="False">
+
+            <Grid.ColumnDefinitions>
+
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+
+            </Grid.ColumnDefinitions>
+
+
+            <TextBlock Grid.Column="0"
+                       Text="BOOK VIEWER"
+                       Foreground="{DynamicResource ThemeTitleBarForegroundBrush}"
+                       FontSize="13"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center"
+                       Margin="16,0,0,0"/>
+
+
+            <StackPanel Grid.Column="1"
+                        Orientation="Horizontal">
+
+                <Button x:Name="MinimizeButton"
+                        Width="46"
+                        Height="40"
+                        Content="─"
+                        FontSize="14"
+                        Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Cursor="Hand"
+                        Focusable="False"
+                        shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                        Click="MinimizeButton_Click">
+
+                    <Button.Style>
+                        <Style TargetType="Button">
+
+                            <Setter Property="Background"
+                                    Value="Transparent"/>
+
+                            <Setter Property="Foreground"
+                                    Value="{DynamicResource ThemeTextSecondaryBrush}"/>
+
+                            <Setter Property="BorderThickness"
+                                    Value="0"/>
+
+                            <Style.Triggers>
+
+                                <Trigger Property="IsMouseOver"
+                                         Value="True">
+
+                                    <Setter Property="Background"
+                                            Value="{DynamicResource ThemeTitleBarHoverBrush}"/>
+
+                                </Trigger>
+
+                            </Style.Triggers>
+
+                        </Style>
+                    </Button.Style>
+
+                </Button>
+
+
+                <Button x:Name="MaximizeButton"
+                        Width="46"
+                        Height="40"
+                        Content="□"
+                        FontSize="13"
+                        Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Cursor="Hand"
+                        Focusable="False"
+                        shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                        Click="MaximizeButton_Click">
+
+                    <Button.Style>
+                        <Style TargetType="Button">
+
+                            <Setter Property="Background"
+                                    Value="Transparent"/>
+
+                            <Setter Property="Foreground"
+                                    Value="{DynamicResource ThemeTextSecondaryBrush}"/>
+
+                            <Setter Property="BorderThickness"
+                                    Value="0"/>
+
+                            <Style.Triggers>
+
+                                <Trigger Property="IsMouseOver"
+                                         Value="True">
+
+                                    <Setter Property="Background"
+                                            Value="{DynamicResource ThemeTitleBarHoverBrush}"/>
+
+                                </Trigger>
+
+                            </Style.Triggers>
+
+                        </Style>
+                    </Button.Style>
+
+                </Button>
+
+
+                <Button x:Name="CloseButton"
+                        Width="46"
+                        Height="40"
+                        Content="×"
+                        FontSize="18"
+                        Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Cursor="Hand"
+                        Focusable="False"
+                        shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                        Click="CloseButton_Click">
+
+                    <Button.Style>
+                        <Style TargetType="Button">
+
+                            <Setter Property="Background"
+                                    Value="Transparent"/>
+
+                            <Setter Property="Foreground"
+                                    Value="{DynamicResource ThemeTextSecondaryBrush}"/>
+
+                            <Setter Property="BorderThickness"
+                                    Value="0"/>
+
+                            <Style.Triggers>
+
+                                <Trigger Property="IsMouseOver"
+                                         Value="True">
+
+                                    <Setter Property="Background"
+                                            Value="{DynamicResource ThemeTitleBarHoverBrush}"/>
+
+                                    <Setter Property="Foreground"
+                                            Value="{DynamicResource ThemeTextPrimaryBrush}"/>
+
+                                </Trigger>
+
+                            </Style.Triggers>
+
+                        </Style>
+                    </Button.Style>
+
+                </Button>
+
+            </StackPanel>
+
+        </Grid>
+
+
+        <!-- ============================= -->
+        <!-- LEFT LIBRARY -->
+        <!-- ============================= -->
+
+        <Border Grid.Row="1"
+                Grid.Column="0"
+                x:Name="LibraryPanel"
+                Background="{DynamicResource ThemePanelBackgroundBrush}"
+                BorderBrush="{DynamicResource ThemeBorderBrush}"
+                BorderThickness="0,0,1,0">
+
+            <Grid>
+
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="70"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="60"/>
+                </Grid.RowDefinitions>
+
+
+                <StackPanel Grid.Row="0"
+                            VerticalAlignment="Center"
+                            Margin="20,0">
+
+                    <TextBlock Text="BOOK VIEWER"
+                               Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                               FontSize="20"
+                               FontWeight="SemiBold"/>
+
+                    <TextBlock Text="내 서재"
+                               Foreground="{DynamicResource ThemeTextMutedBrush}"
+                               FontSize="12"
+                               Margin="0,3,0,0"/>
+
+                </StackPanel>
+
+
+                <!-- LIBRARY CONTENT -->
+
+                <ScrollViewer Grid.Row="1"
+                        x:Name="LibraryScrollViewer"
+                        VerticalScrollBarVisibility="Hidden"
+                        HorizontalScrollBarVisibility="Disabled"
+                        CanContentScroll="False"
+                        PanningMode="VerticalOnly"
+                        Focusable="False">
+
+                <StackPanel>
+
+                        <!-- BOOKS -->
+
+                        <TextBlock Text="📚  소설"
+                                Foreground="{DynamicResource ThemeTextMutedBrush}"
+                                FontSize="12"
+                                Margin="20,15,20,8"/>
+
+
+                        <ListBox x:Name="BookList"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                SelectionChanged="BookList_SelectionChanged"
+                                PreviewMouseWheel="LibraryList_MouseWheel"
+                                ItemContainerStyle="{StaticResource BookItemStyle}"
+                                ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                                ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                ScrollViewer.CanContentScroll="False"
+                                ScrollViewer.PanningMode="None"
+                                IsTabStop="False"/>
+
+
+                        <!-- BOOKMARKS -->
+
+                        <TextBlock Text="🔖  북마크"
+                                Foreground="{DynamicResource ThemeTextMutedBrush}"
+                                FontSize="12"
+                                Margin="20,25,20,8"/>
+
+
+                        <ListBox x:Name="BookmarkList"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                SelectionChanged="BookmarkList_SelectionChanged"
+                                PreviewMouseWheel="LibraryList_MouseWheel"
+                                ItemContainerStyle="{StaticResource BookmarkItemStyle}"
+                                ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                                ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                ScrollViewer.CanContentScroll="False"
+                                ScrollViewer.PanningMode="None"
+                                IsTabStop="False"/>
+
+                </StackPanel>
+
+                </ScrollViewer>
+
+                <!-- OPEN BOOK -->
+
+                <Button Grid.Row="2"
+                        Content="＋  소설 열기"
+                        Style="{StaticResource SideButton}"
+                        Click="OpenBook_Click"
+                        Margin="8"/>
+
+            </Grid>
+
+        </Border>
+
+
+        <!-- ============================= -->
+        <!-- READER -->
+        <!-- ============================= -->
+
+        <Grid Grid.Row="1"
+              Grid.Column="1"
+              x:Name="ReaderArea"
+              Background="{DynamicResource ThemeReaderBackgroundBrush}"
+              MouseLeftButtonDown="ReaderArea_MouseLeftButtonDown">
+
+
+            <!-- TOP BAR -->
+
+            <Border x:Name="TopBar"
+                    VerticalAlignment="Top"
+                    HorizontalAlignment="Stretch"
+                    Height="65"
+                    Background="{DynamicResource ThemeReaderBackgroundBrush}"
+                    BorderBrush="{DynamicResource ThemeBorderBrush}"
+                    BorderThickness="0,0,0,1"
+                    Panel.ZIndex="10">
+
+                <Grid>
+
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+
+                    <StackPanel VerticalAlignment="Center"
+                                Margin="24,0">
+
+                        <TextBlock x:Name="BookTitle"
+                                   Text="책을 열어주세요"
+                                   Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                   FontSize="15"/>
+
+                        <TextBlock x:Name="BookProgress"
+                                   Text=""
+                                   Foreground="{DynamicResource ThemeTextMutedBrush}"
+                                   FontSize="11"
+                                   Margin="0,3,0,0"/>
+
+                    </StackPanel>
+
+
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                Margin="0,0,10,0">
+
+                        <Button Content="🔖"
+                                ToolTip="북마크 (Ctrl+B)"
+                                Style="{StaticResource IconButton}"
+                                Click="Bookmark_Click"/>
+
+                        <Button Content="👁"
+                                ToolTip="집중 보기 (F9)"
+                                Style="{StaticResource IconButton}"
+                                Click="FocusMode_Click"/>
+
+                        <Button Content="☀"
+                                ToolTip="테마 변경"
+                                Style="{StaticResource IconButton}"
+                                Click="Theme_Click"/>
+
+                        <Button Content="⚙"
+                                ToolTip="설정"
+                                Style="{StaticResource IconButton}"
+                                Click="Settings_Click"/>
+
+                    </StackPanel>
+
+                </Grid>
+
+            </Border>
+
+
+            <!-- TEXT -->
+
+            <TextBox x:Name="NovelText"
+                     Text=""
+                     IsReadOnly="True"
+                     IsTabStop="False"
+                     Focusable="True"
+                     AcceptsReturn="True"
+                     TextWrapping="Wrap"
+                     VerticalScrollBarVisibility="Hidden"
+                     HorizontalScrollBarVisibility="Disabled"
+                     BorderThickness="0"
+                     Background="Transparent"
+                     Foreground="{DynamicResource ThemeReaderTextBrush}"
+                     FontFamily="Malgun Gothic"
+                     FontSize="20"
+                     Padding="10,20,10,20"
+                     MaxWidth="950"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Stretch"
+                     Margin="0,65,0,58"
+                     ScrollViewer.CanContentScroll="False"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                     ScrollViewer.ScrollChanged="NovelText_ScrollChanged"
+                     PreviewMouseWheel="NovelText_MouseWheel"
+                     PreviewMouseLeftButtonDown="NovelText_PreviewMouseLeftButtonDown"/>
+
+
+            <!-- EMPTY -->
+
+            <StackPanel x:Name="EmptyState"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
+
+                <TextBlock Text="📖"
+                           FontSize="50"
+                           HorizontalAlignment="Center"/>
+
+                <TextBlock Text="읽을 소설을 열어주세요"
+                           Foreground="{DynamicResource ThemeTextMutedBrush}"
+                           FontSize="18"
+                           HorizontalAlignment="Center"
+                           Margin="0,15,0,5"/>
+
+                <TextBlock Text="왼쪽 아래의 '소설 열기' 버튼을 사용하세요."
+                           Foreground="{DynamicResource ThemeTextDisabledBrush}"
+                           FontSize="12"
+                           HorizontalAlignment="Center"/>
+
+            </StackPanel>
+
+
+            <!-- BOTTOM -->
+
+            <Border x:Name="BottomBar"
+                    Background="{DynamicResource ThemeBottomBarBackgroundBrush}"
+                    BorderBrush="{DynamicResource ThemeBorderBrush}"
+                    BorderThickness="0,1,0,0"
+                    Height="58"
+                    VerticalAlignment="Bottom"
+                    HorizontalAlignment="Stretch"
+                    Panel.ZIndex="100">
+
+                <Grid>
+
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+
+                    <Button Grid.Column="0"
+                            Content="‹  이전"
+                            Style="{StaticResource SideButton}"
+                            HorizontalContentAlignment="Center"
+                            Click="PreviousPage_Click"/>
+
+
+                    <TextBlock Grid.Column="1"
+                               x:Name="PositionText"
+                               Text="0%"
+                               Foreground="{DynamicResource ThemeTextTertiaryBrush}"
+                               VerticalAlignment="Center"
+                               HorizontalAlignment="Center"
+                               Margin="20,0"/>
+
+
+                    <Button Grid.Column="2"
+                            Content="다음  ›"
+                            Style="{StaticResource SideButton}"
+                            HorizontalContentAlignment="Center"
+                            Click="NextPage_Click"/>
+
+                </Grid>
+
+            </Border>
+
+        </Grid>
+
+
+        <!-- ============================= -->
+        <!-- RIGHT SETTINGS -->
+        <!-- ============================= -->
+
+        <Border Grid.Row="1"
+                Grid.Column="2"
+                x:Name="SettingsPanel"
+                Background="{DynamicResource ThemePanelBackgroundBrush}"
+                BorderBrush="{DynamicResource ThemeBorderBrush}"
+                BorderThickness="1,0,0,0">
+
+            <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Hidden">
+
+                <StackPanel Margin="22">
+
+                    <TextBlock Text="독서 설정"
+                               Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                               FontSize="20"
+                               FontWeight="SemiBold"
+                               Margin="0,10,0,30"/>
+
+
+                    <TextBlock Text="글자 크기"
+                               Foreground="{DynamicResource ThemeTextTertiaryBrush}"/>
+
+
+                    <Grid Margin="0,8,0,28">
+
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition/>
+                            <ColumnDefinition Width="50"/>
+                            <ColumnDefinition/>
+                        </Grid.ColumnDefinitions>
+
+
+                        <Button Grid.Column="0"
+                                Content="−"
+                                Style="{StaticResource IconButton}"
+                                Click="FontMinus_Click"/>
+
+
+                        <TextBlock Grid.Column="1"
+                                   x:Name="FontSizeText"
+                                   Text="20"
+                                   Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                   FontSize="15"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+
+
+                        <Button Grid.Column="2"
+                                Content="+"
+                                Style="{StaticResource IconButton}"
+                                Click="FontPlus_Click"/>
+
+                    </Grid>
+
+
+                    <TextBlock Text="창 불투명도"
+                               Foreground="{DynamicResource ThemeTextTertiaryBrush}"/>
+
+
+                    <Slider x:Name="OpacitySlider"
+                            Minimum="0.4"
+                            Maximum="1"
+                            Value="1"
+                            Margin="0,10,0,30"
+                            ValueChanged="OpacitySlider_ValueChanged"/>
+
+
+                    <Border Background="{DynamicResource ThemeCardBackgroundBrush}"
+                            CornerRadius="8"
+                            Padding="14"
+                            Margin="0,0,0,15">
+
+                        <StackPanel>
+
+                            <TextBlock Text="👁 집중 보기"
+                                       Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                       FontSize="15"/>
+
+                            <TextBlock Text="화면에서 UI를 숨기고"
+                                       Foreground="{DynamicResource ThemeTextMutedBrush}"
+                                       FontSize="12"
+                                       Margin="0,5,0,0"/>
+
+                            <TextBlock Text="소설에만 집중합니다."
+                                       Foreground="{DynamicResource ThemeTextMutedBrush}"
+                                       FontSize="12"
+                                       Margin="0,2,0,12"/>
+
+                            <Button Content="집중 보기 ON / OFF"
+                                    Background="{DynamicResource ThemeButtonHoverBrush}"
+                                    Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                    BorderThickness="0"
+                                    Padding="10"
+                                    Click="FocusMode_Click"/>
+
+                        </StackPanel>
+
+                    </Border>
+
+
+                    <CheckBox x:Name="AlwaysOnTopCheck"
+                              Content="항상 위에 표시"
+                              Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                              Checked="AlwaysOnTop_Checked"
+                              Unchecked="AlwaysOnTop_Unchecked"
+                              Margin="0,5,0,25"/>
+
+
+                    <TextBlock Text="단축키"
+                               Foreground="{DynamicResource ThemeTextMutedBrush}"
+                               FontSize="12"
+                               Margin="0,5,0,12"/>
+
+                    <TextBlock Text="F9          집중 보기"
+                               Foreground="{DynamicResource ThemeTextTertiaryBrush}"
+                               Margin="0,3"/>
+
+                    <TextBlock Text="F11         전체 화면"
+                               Foreground="{DynamicResource ThemeTextTertiaryBrush}"
+                               Margin="0,3"/>
+
+                    <TextBlock Text="Ctrl + B    북마크"
+                               Foreground="{DynamicResource ThemeTextTertiaryBrush}"
+                               Margin="0,3"/>
+
+                    <TextBlock Text="Ctrl + +    글자 크게"
+                               Foreground="{DynamicResource ThemeTextTertiaryBrush}"
+                               Margin="0,3"/>
+
+                    <TextBlock Text="Ctrl + −    글자 작게"
+                               Foreground="{DynamicResource ThemeTextTertiaryBrush}"
+                               Margin="0,3"/>
+
+                    <TextBlock Text="↑ / ↓       한 줄 이동"
+                               Foreground="{DynamicResource ThemeTextTertiaryBrush}"
+                               Margin="0,3"/>
+
+                    <TextBlock Text="← / →       페이지 이동"
+                               Foreground="{DynamicResource ThemeTextTertiaryBrush}"
+                               Margin="0,3"/>
+
+                    <TextBlock Text="Space       다음 페이지"
+                               Foreground="{DynamicResource ThemeTextTertiaryBrush}"
+                               Margin="0,3"/>
+
+                    <TextBlock Text="Shift+Space  이전 페이지"
+                               Foreground="{DynamicResource ThemeTextTertiaryBrush}"
+                               Margin="0,3"/>
+
+                    <TextBlock Text="Esc         집중 보기 해제"
+                               Foreground="{DynamicResource ThemeTextTertiaryBrush}"
+                               Margin="0,3"/>
+
+                </StackPanel>
+
+            </ScrollViewer>
+
+        </Border>
+
+    </Grid>
+
+</Window>
