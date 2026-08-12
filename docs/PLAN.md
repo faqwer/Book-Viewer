@@ -20,6 +20,14 @@
 > 실제 글꼴에 매핑한 뒤 `LineSpacing`·`Baseline`을 지정한다.
 > 배율 1.0일 때는 합성 글꼴을 거치지 않고 원본 글꼴을 그대로 쓴다.
 
+> 투명도 구현 메모: `Window.Opacity`는 `AllowsTransparency="False"`인 창에서
+> 데스크톱과 합성되지 않아 "투명"이 아니라 "어두워지기만" 한다.
+> `WS_EX_LAYERED` + `SetLayeredWindowAttributes` 우회는 통하지 않는다 —
+> WPF의 `HwndTarget`이 그 비트를 관리하며 계속 지운다 (외부 프로세스에서 넣어도 안 붙음).
+> 그래서 `AllowsTransparency="True"`로 해결했다.
+> 대가로 ClearType이 꺼진다 (측정: 글자 가장자리 픽셀의 색 낌 54.8% → 0%).
+> 최대화 시 작업표시줄을 덮는 동작은 이 변경 전후가 동일하다 (`WindowStyle="None"` 때문).
+
 ---
 
 ## Context

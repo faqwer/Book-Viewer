@@ -188,8 +188,7 @@ public partial class MainWindow : Window
         OpacitySlider.Value =
             opacity;
 
-        Opacity =
-            opacity;
+        ApplyWindowOpacity(opacity);
 
         AlwaysOnTopCheck.IsChecked =
             _settings.AlwaysOnTop;
@@ -1425,16 +1424,28 @@ public partial class MainWindow : Window
         if (OpacitySlider == null)
             return;
 
-        Opacity =
-            Math.Clamp(
-                e.NewValue,
-                0.4,
-                1.0);
+        ApplyWindowOpacity(e.NewValue);
 
         if (!_isInitializing)
         {
             SaveSettings();
         }
+    }
+
+
+    // Window.Opacity가 데스크톱과 실제로 합성되려면
+    // AllowsTransparency="True"가 필요하다 (MainWindow.xaml).
+    // 이 값이 False면 창 내용이 창 자체의 검은 배경 쪽으로 섞여서
+    // "투명"이 아니라 "어두워지는" 것처럼 보인다.
+    // WS_EX_LAYERED를 직접 붙이는 우회는 통하지 않는다 —
+    // WPF의 HwndTarget이 그 비트를 직접 관리하며 계속 지운다.
+    private void ApplyWindowOpacity(double value)
+    {
+        Opacity =
+            Math.Clamp(
+                value,
+                0.4,
+                1.0);
     }
 
 

@@ -12,6 +12,7 @@
         WindowStartupLocation="CenterScreen"
         ResizeMode="CanResize"
         WindowStyle="None"
+        AllowsTransparency="True"
         Background="Transparent"
         KeyDown="Window_KeyDown"
         PreviewKeyDown="Window_PreviewKeyDown">
