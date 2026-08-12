@@ -43,6 +43,11 @@ public partial class MainWindow : Window
 
     private readonly DispatcherTimer _librarySaveTimer = new();
 
+    private readonly DispatcherTimer _settingsSaveTimer = new();
+
+    // 테마 브러시는 교체하지 않고 Color만 바꿔 쓰기 위해 인스턴스를 보관한다
+    private readonly Dictionary<string, SolidColorBrush> _themeBrushes = new();
+
     private WindowState _previousWindowState = WindowState.Normal;
 
 
@@ -83,6 +88,12 @@ public partial class MainWindow : Window
 
         _librarySaveTimer.Tick +=
             LibrarySaveTimer_Tick;
+
+        _settingsSaveTimer.Interval =
+            TimeSpan.FromSeconds(1);
+
+        _settingsSaveTimer.Tick +=
+            SettingsSaveTimer_Tick;
 
         _isInitializing = false;
 
@@ -213,10 +224,33 @@ public partial class MainWindow : Window
     }
 
 
+    // 슬라이더 드래그·키 반복처럼 연속으로 들어오는 변경용.
+    // 매번 동기로 파일을 쓰면 UI 스레드가 계속 붙잡힌다.
+    private void ScheduleSettingsSave()
+    {
+        if (_isInitializing)
+            return;
+
+        _settingsSaveTimer.Stop();
+        _settingsSaveTimer.Start();
+    }
+
+
+    private void SettingsSaveTimer_Tick(
+        object? sender,
+        EventArgs e)
+    {
+        SaveSettings();
+    }
+
+
     private void SaveSettings()
     {
         if (_isInitializing)
             return;
+
+        // 대기 중인 디바운스도 함께 취소한다
+        _settingsSaveTimer.Stop();
 
         _settings.FontSize =
             _fontSize;
@@ -689,8 +723,9 @@ public partial class MainWindow : Window
                         NovelText.ScrollToLine(line);
                     }
 
-                    NovelText.UpdateLayout();
-
+                    // 여기서 UpdateLayout()을 한 번 더 부르면
+                    // 127만 자 전체가 다시 배치된다. UpdateProgress()는
+                    // LastPosition과 Text.Length만 읽으므로 레이아웃이 필요 없다.
                     UpdateProgress();
                 }
                 finally
@@ -1310,7 +1345,8 @@ public partial class MainWindow : Window
 
         RestoreBookPosition();
 
-        SaveSettings();
+        // Ctrl+휠·키 반복으로 연속 호출된다 → 디바운스
+        ScheduleSettingsSave();
 
         NovelText.Focus();
     }
@@ -1407,7 +1443,7 @@ public partial class MainWindow : Window
 
         RestoreBookPosition();
 
-        SaveSettings();
+        ScheduleSettingsSave();
 
         NovelText.Focus();
     }
@@ -1426,10 +1462,8 @@ public partial class MainWindow : Window
 
         ApplyWindowOpacity(e.NewValue);
 
-        if (!_isInitializing)
-        {
-            SaveSettings();
-        }
+        // 드래그 중에는 초당 수십 번 들어온다 → 디바운스
+        ScheduleSettingsSave();
     }
 
 
@@ -1468,6 +1502,43 @@ public partial class MainWindow : Window
     }
 
 
+    // Resources[키] = 새 브러시 로 갈아끼우면 대입 한 번마다
+    // WPF가 DynamicResource 참조(74개)를 다시 해석하려고 트리를 훑는다.
+    // 21개 키를 교체하면 무효화 스윕이 21번 도는 셈.
+    //
+    // 대신 브러시 인스턴스는 최초 1회만 등록하고 이후에는 Color만 바꾼다.
+    // 참조가 그대로라 재해석이 아예 일어나지 않고 다시 그리기만 한다.
+    // (그래서 이 브러시들은 Freeze()할 수 없다 — 얼리면 Color를 못 바꾼다)
+    private SolidColorBrush ThemeBrush(
+        string key,
+        string hex)
+    {
+        Color color =
+            (Color)ColorConverter.ConvertFromString(hex);
+
+        if (_themeBrushes.TryGetValue(
+                key,
+                out SolidColorBrush? existing))
+        {
+            if (existing.Color != color)
+            {
+                existing.Color = color;
+            }
+
+            return existing;
+        }
+
+        var brush = new SolidColorBrush(color);
+
+        _themeBrushes[key] = brush;
+
+        // 최초 1회만 대입 → 무효화 스윕도 이때 한 번뿐
+        Resources[key] = brush;
+
+        return brush;
+    }
+
+
     private void SetTheme(
         string window,
         string panel,
@@ -1482,70 +1553,45 @@ public partial class MainWindow : Window
         string readerBackground,
         string readerText,
         string hover,
-        string selected)
+        string selected,
+        string caret)
     {
-        Resources["ThemeWindowBackgroundBrush"] =
-            Brush(window);
+        ThemeBrush("ThemeWindowBackgroundBrush", window);
+        ThemeBrush("ThemePanelBackgroundBrush", panel);
+        ThemeBrush("ThemePanelSecondaryBrush", panelSecondary);
+        ThemeBrush("ThemeBorderBrush", border);
+        ThemeBrush("ThemeBorderLightBrush", borderLight);
+        ThemeBrush("ThemeTitleBarBackgroundBrush", window);
+        ThemeBrush("ThemeTitleBarForegroundBrush", primary);
+        ThemeBrush("ThemeTitleBarHoverBrush", hover);
+        ThemeBrush("ThemeForegroundBrush", primary);
+        ThemeBrush("ThemeTextPrimaryBrush", primary);
+        ThemeBrush("ThemeTextSecondaryBrush", secondary);
+        ThemeBrush("ThemeTextTertiaryBrush", tertiary);
+        ThemeBrush("ThemeTextMutedBrush", muted);
+        ThemeBrush("ThemeTextDisabledBrush", disabled);
+        ThemeBrush("ThemeReaderBackgroundBrush", readerBackground);
+        ThemeBrush("ThemeReaderTextBrush", readerText);
+        ThemeBrush("ThemeButtonHoverBrush", hover);
+        ThemeBrush("ThemeButtonForegroundBrush", primary);
+        ThemeBrush("ThemeSelectedBrush", selected);
+        ThemeBrush("ThemeCardBackgroundBrush", panelSecondary);
+        ThemeBrush("ThemeBottomBarBackgroundBrush", panel);
+        ThemeBrush("ThemeCaretBrush", caret);
 
-        Resources["ThemePanelBackgroundBrush"] =
-            Brush(panel);
+        // 아래 요소들은 XAML의 DynamicResource 대신 로컬 값으로 칠해져 있다.
+        // 같은 인스턴스를 다시 대입하므로 값이 안 바뀐 것으로 처리되어
+        // 추가 무효화가 발생하지 않는다. 색은 위에서 이미 갱신됐다.
+        Root.Background = _themeBrushes["ThemeWindowBackgroundBrush"];
+        ReaderArea.Background = _themeBrushes["ThemeReaderBackgroundBrush"];
+        TopBar.Background = _themeBrushes["ThemeReaderBackgroundBrush"];
+        LibraryPanel.Background = _themeBrushes["ThemePanelBackgroundBrush"];
+        SettingsPanel.Background = _themeBrushes["ThemePanelBackgroundBrush"];
+        BottomBar.Background = _themeBrushes["ThemeBottomBarBackgroundBrush"];
 
-        Resources["ThemePanelSecondaryBrush"] =
-            Brush(panelSecondary);
-
-        Resources["ThemeBorderBrush"] =
-            Brush(border);
-
-        Resources["ThemeBorderLightBrush"] =
-            Brush(borderLight);
-
-        Resources["ThemeTitleBarBackgroundBrush"] =
-            Brush(window);
-
-        Resources["ThemeTitleBarForegroundBrush"] =
-            Brush(primary);
-
-        Resources["ThemeTitleBarHoverBrush"] =
-            Brush(hover);
-
-        Resources["ThemeForegroundBrush"] =
-            Brush(primary);
-
-        Resources["ThemeTextPrimaryBrush"] =
-            Brush(primary);
-
-        Resources["ThemeTextSecondaryBrush"] =
-            Brush(secondary);
-
-        Resources["ThemeTextTertiaryBrush"] =
-            Brush(tertiary);
-
-        Resources["ThemeTextMutedBrush"] =
-            Brush(muted);
-
-        Resources["ThemeTextDisabledBrush"] =
-            Brush(disabled);
-
-        Resources["ThemeReaderBackgroundBrush"] =
-            Brush(readerBackground);
-
-        Resources["ThemeReaderTextBrush"] =
-            Brush(readerText);
-
-        Resources["ThemeButtonHoverBrush"] =
-            Brush(hover);
-
-        Resources["ThemeButtonForegroundBrush"] =
-            Brush(primary);
-
-        Resources["ThemeSelectedBrush"] =
-            Brush(selected);
-
-        Resources["ThemeCardBackgroundBrush"] =
-            Brush(panelSecondary);
-
-        Resources["ThemeBottomBarBackgroundBrush"] =
-            Brush(panel);
+        NovelText.Background = Brushes.Transparent;
+        NovelText.Foreground = _themeBrushes["ThemeReaderTextBrush"];
+        NovelText.CaretBrush = _themeBrushes["ThemeCaretBrush"];
     }
 
 
@@ -1567,34 +1613,8 @@ public partial class MainWindow : Window
                 readerBackground: "#181818",
                 readerText: "#DADADA",
                 hover: "#303030",
-                selected: "#383838");
-
-            Root.Background =
-                Brush("#181818");
-
-            ReaderArea.Background =
-                Brush("#181818");
-
-            TopBar.Background =
-                Brush("#181818");
-
-            NovelText.Background =
-                Brushes.Transparent;
-
-            NovelText.Foreground =
-                Brush("#DADADA");
-
-            NovelText.CaretBrush =
-                Brush("#FFFFFF");
-
-            LibraryPanel.Background =
-                Brush("#202020");
-
-            SettingsPanel.Background =
-                Brush("#202020");
-
-            BottomBar.Background =
-                Brush("#202020");
+                selected: "#383838",
+                caret: "#FFFFFF");
         }
         else
         {
@@ -1612,75 +1632,13 @@ public partial class MainWindow : Window
                 readerBackground: "#F5F5F5",
                 readerText: "#303030",
                 hover: "#E5E5E5",
-                selected: "#DCDCDC");
-
-            Root.Background =
-                Brush("#F5F5F5");
-
-            ReaderArea.Background =
-                Brush("#F5F5F5");
-
-            TopBar.Background =
-                Brush("#F5F5F5");
-
-            NovelText.Background =
-                Brushes.Transparent;
-
-            NovelText.Foreground =
-                Brush("#303030");
-
-            NovelText.CaretBrush =
-                Brush("#333333");
-
-            LibraryPanel.Background =
-                Brush("#FFFFFF");
-
-            SettingsPanel.Background =
-                Brush("#FFFFFF");
-
-            BottomBar.Background =
-                Brush("#FFFFFF");
+                selected: "#DCDCDC",
+                caret: "#333333");
         }
 
-        UpdateBookListColors();
-        UpdateBookmarkListColors();
-    }
-
-
-    private void UpdateBookListColors()
-    {
-        foreach (object obj in BookList.Items)
-        {
-            if (obj is ListBoxItem item)
-            {
-                item.Foreground =
-                    (Brush)FindResource(
-                        "ThemeTextSecondaryBrush");
-            }
-        }
-    }
-
-
-    private void UpdateBookmarkListColors()
-    {
-        foreach (object obj in BookmarkList.Items)
-        {
-            if (obj is ListBoxItem item &&
-                item.Content is TextBlock textBlock)
-            {
-                textBlock.Foreground =
-                    (Brush)FindResource(
-                        "ThemeTextSecondaryBrush");
-            }
-        }
-    }
-
-
-    private SolidColorBrush Brush(
-        string hex)
-    {
-        return new SolidColorBrush(
-            (Color)ColorConverter.ConvertFromString(hex));
+        // 목록 항목들은 같은 브러시 인스턴스를 참조하므로
+        // 위에서 Color가 바뀌는 순간 함께 갱신된다.
+        // 예전처럼 항목을 순회하며 다시 칠할 필요가 없다.
     }
 
 
