@@ -9,6 +9,20 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // 시작 이후에 터진 예외는 지금까지 아무 안내 없이
+        // 프로세스를 죽였다. 읽던 위치를 잃지 않도록 붙잡아 두고
+        // 무슨 일인지 보여 준다.
+        DispatcherUnhandledException += (_, args) =>
+        {
+            MessageBox.Show(
+                args.Exception.ToString(),
+                "BOOK VIEWER 오류",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+
+            args.Handled = true;
+        };
+
         try
         {
             var mainWindow = new MainWindow();

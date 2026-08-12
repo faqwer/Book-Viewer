@@ -367,6 +367,81 @@
 
         </Style>
 
+
+        <!-- ============================= -->
+        <!-- TITLE BAR TOGGLE -->
+        <!-- ============================= -->
+
+        <Style x:Key="TitleBarToggleButton"
+               TargetType="ToggleButton">
+
+            <Setter Property="Width"
+                    Value="30"/>
+
+            <Setter Property="Height"
+                    Value="28"/>
+
+            <Setter Property="FontSize"
+                    Value="12"/>
+
+            <Setter Property="Background"
+                    Value="Transparent"/>
+
+            <Setter Property="Foreground"
+                    Value="{DynamicResource ThemeTextDisabledBrush}"/>
+
+            <Setter Property="Cursor"
+                    Value="Hand"/>
+
+            <Setter Property="Focusable"
+                    Value="False"/>
+
+            <Setter Property="Template">
+                <Setter.Value>
+
+                    <ControlTemplate TargetType="ToggleButton">
+
+                        <Border x:Name="Chrome"
+                                Background="{TemplateBinding Background}">
+
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+
+                        </Border>
+
+                        <ControlTemplate.Triggers>
+
+                            <Trigger Property="IsMouseOver"
+                                     Value="True">
+
+                                <Setter TargetName="Chrome"
+                                        Property="Background"
+                                        Value="{DynamicResource ThemeTitleBarHoverBrush}"/>
+
+                            </Trigger>
+
+                        </ControlTemplate.Triggers>
+
+                    </ControlTemplate>
+
+                </Setter.Value>
+            </Setter>
+
+            <Style.Triggers>
+
+                <!-- 켜졌을 때만 앰버로 또렷하게 -->
+                <Trigger Property="IsChecked"
+                         Value="True">
+
+                    <Setter Property="Foreground"
+                            Value="#E0A03C"/>
+
+                </Trigger>
+
+            </Style.Triggers>
+
+        </Style>
+
     </Window.Resources>
 
 
@@ -385,17 +460,10 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <Grid.ColumnDefinitions>
-
-            <ColumnDefinition x:Name="LibraryColumn"
-                              Width="250"/>
-
-            <ColumnDefinition Width="*"/>
-
-            <ColumnDefinition x:Name="SettingsColumn"
-                              Width="270"/>
-
-        </Grid.ColumnDefinitions>
+        <!-- 사이드 패널이 열을 차지하면 열고 닫을 때마다 NovelText의 너비가
+             바뀌고, 폭이 바뀌면 소설 전체를 다시 줄바꿈해야 한다.
+             그래서 패널을 같은 칸 위에 겹쳐 띄운다 (아래 Panel.ZIndex).
+             ReaderArea의 폭이 절대 변하지 않으므로 재계산이 일어나지 않는다. -->
 
 
         <!-- ============================= -->
@@ -404,8 +472,6 @@
 
         <Grid x:Name="TitleBar"
               Grid.Row="0"
-              Grid.Column="0"
-              Grid.ColumnSpan="3"
               Height="28"
               Background="{DynamicResource ThemeTitleBarBackgroundBrush}"
               Panel.ZIndex="1000"
@@ -458,6 +524,17 @@
                             Value="{Binding Value,
                                             ElementName=OpacitySlider,
                                             Mode=TwoWay}"/>
+
+                    <!-- 설정 패널의 체크박스와 양방향으로 묶어
+                         Topmost 적용·저장 로직을 한 곳에 둔다 -->
+                    <ToggleButton x:Name="TitleTopmostButton"
+                                  Style="{StaticResource TitleBarToggleButton}"
+                                  Content="📌"
+                                  Margin="8,0,0,0"
+                                  ToolTip="항상 위에 표시"
+                                  IsChecked="{Binding IsChecked,
+                                                      ElementName=AlwaysOnTopCheck,
+                                                      Mode=TwoWay}"/>
 
                 </StackPanel>
 
@@ -603,8 +680,12 @@
         <!-- ============================= -->
 
         <Border Grid.Row="1"
-                Grid.Column="0"
                 x:Name="LibraryPanel"
+                Width="250"
+                HorizontalAlignment="Left"
+                Margin="0,65,0,0"
+                Panel.ZIndex="50"
+                Visibility="Collapsed"
                 Background="{DynamicResource ThemePanelBackgroundBrush}"
                 BorderBrush="{DynamicResource ThemeBorderBrush}"
                 BorderThickness="0,0,1,0">
@@ -710,78 +791,14 @@
         <!-- ============================= -->
 
         <Grid Grid.Row="1"
-              Grid.Column="1"
               x:Name="ReaderArea"
               Background="{DynamicResource ThemeReaderBackgroundBrush}"
               MouseLeftButtonDown="ReaderArea_MouseLeftButtonDown">
 
 
-            <!-- TOP BAR -->
-
-            <Border x:Name="TopBar"
-                    VerticalAlignment="Top"
-                    HorizontalAlignment="Stretch"
-                    Height="65"
-                    Background="{DynamicResource ThemeReaderBackgroundBrush}"
-                    BorderBrush="{DynamicResource ThemeBorderBrush}"
-                    BorderThickness="0,0,0,1"
-                    Panel.ZIndex="10">
-
-                <Grid>
-
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-
-
-                    <StackPanel VerticalAlignment="Center"
-                                Margin="24,0">
-
-                        <TextBlock x:Name="BookTitle"
-                                   Text="책을 열어주세요"
-                                   Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                                   FontSize="15"/>
-
-                        <TextBlock x:Name="BookProgress"
-                                   Text=""
-                                   Foreground="{DynamicResource ThemeTextMutedBrush}"
-                                   FontSize="11"
-                                   Margin="0,3,0,0"/>
-
-                    </StackPanel>
-
-
-                    <StackPanel Grid.Column="1"
-                                Orientation="Horizontal"
-                                VerticalAlignment="Center"
-                                Margin="0,0,10,0">
-
-                        <Button Content="🔖"
-                                ToolTip="북마크 (Ctrl+B)"
-                                Style="{StaticResource IconButton}"
-                                Click="Bookmark_Click"/>
-
-                        <Button Content="👁"
-                                ToolTip="집중 보기 (F9)"
-                                Style="{StaticResource IconButton}"
-                                Click="FocusMode_Click"/>
-
-                        <Button Content="☀"
-                                ToolTip="테마 변경"
-                                Style="{StaticResource IconButton}"
-                                Click="Theme_Click"/>
-
-                        <Button Content="⚙"
-                                ToolTip="설정"
-                                Style="{StaticResource IconButton}"
-                                Click="Settings_Click"/>
-
-                    </StackPanel>
-
-                </Grid>
-
-            </Border>
+            <!-- TOP BAR는 사이드 패널보다 위에 떠야 해서
+                 ReaderArea 밖(Root 직속)으로 뺐다.
+                 중첩된 자식은 형제의 ZIndex를 이길 수 없기 때문. -->
 
 
             <!-- TEXT -->
@@ -829,10 +846,18 @@
                            HorizontalAlignment="Center"
                            Margin="0,15,0,5"/>
 
-                <TextBlock Text="왼쪽 아래의 '소설 열기' 버튼을 사용하세요."
+                <TextBlock Text="위쪽 📚 버튼으로 서재를 열 수도 있습니다."
                            Foreground="{DynamicResource ThemeTextDisabledBrush}"
                            FontSize="12"
-                           HorizontalAlignment="Center"/>
+                           HorizontalAlignment="Center"
+                           Margin="0,0,0,18"/>
+
+                <Button Content="＋  소설 열기"
+                        Style="{StaticResource SideButton}"
+                        HorizontalContentAlignment="Center"
+                        HorizontalAlignment="Center"
+                        Padding="22,10"
+                        Click="OpenBook_Click"/>
 
             </StackPanel>
 
@@ -891,8 +916,12 @@
         <!-- ============================= -->
 
         <Border Grid.Row="1"
-                Grid.Column="2"
                 x:Name="SettingsPanel"
+                Width="270"
+                HorizontalAlignment="Right"
+                Margin="0,65,0,0"
+                Panel.ZIndex="50"
+                Visibility="Collapsed"
                 Background="{DynamicResource ThemePanelBackgroundBrush}"
                 BorderBrush="{DynamicResource ThemeBorderBrush}"
                 BorderThickness="1,0,0,0">
@@ -1089,6 +1118,85 @@
                 </StackPanel>
 
             </ScrollViewer>
+
+        </Border>
+
+
+        <!-- ============================= -->
+        <!-- TOP BAR -->
+        <!-- ============================= -->
+
+        <!-- 사이드 패널(ZIndex 50)보다 위에 그려지도록
+             ReaderArea 안이 아니라 여기 Root 직속에 둔다. -->
+
+        <Border Grid.Row="1"
+                x:Name="TopBar"
+                VerticalAlignment="Top"
+                HorizontalAlignment="Stretch"
+                Height="65"
+                Panel.ZIndex="100"
+                Background="{DynamicResource ThemeReaderBackgroundBrush}"
+                BorderBrush="{DynamicResource ThemeBorderBrush}"
+                BorderThickness="0,0,0,1">
+
+            <Grid>
+
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+
+                <StackPanel VerticalAlignment="Center"
+                            Margin="24,0">
+
+                    <TextBlock x:Name="BookTitle"
+                               Text="책을 열어주세요"
+                               Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                               FontSize="15"/>
+
+                    <TextBlock x:Name="BookProgress"
+                               Text=""
+                               Foreground="{DynamicResource ThemeTextMutedBrush}"
+                               FontSize="11"
+                               Margin="0,3,0,0"/>
+
+                </StackPanel>
+
+
+                <StackPanel Grid.Column="1"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            Margin="0,0,10,0">
+
+                    <Button Content="📚"
+                            ToolTip="서재 열기 / 닫기"
+                            Style="{StaticResource IconButton}"
+                            Click="Library_Click"/>
+
+                    <Button Content="🔖"
+                            ToolTip="북마크 (Ctrl+B)"
+                            Style="{StaticResource IconButton}"
+                            Click="Bookmark_Click"/>
+
+                    <Button Content="👁"
+                            ToolTip="집중 보기 (F9)"
+                            Style="{StaticResource IconButton}"
+                            Click="FocusMode_Click"/>
+
+                    <Button Content="☀"
+                            ToolTip="테마 변경"
+                            Style="{StaticResource IconButton}"
+                            Click="Theme_Click"/>
+
+                    <Button Content="⚙"
+                            ToolTip="설정"
+                            Style="{StaticResource IconButton}"
+                            Click="Settings_Click"/>
+
+                </StackPanel>
+
+            </Grid>
 
         </Border>
 

@@ -45,8 +45,7 @@ public partial class MainWindow : Window
 
     private readonly DispatcherTimer _settingsSaveTimer = new();
 
-    // 테마 브러시는 교체하지 않고 Color만 바꿔 쓰기 위해 인스턴스를 보관한다
-    private readonly Dictionary<string, SolidColorBrush> _themeBrushes = new();
+    private bool _themeReferencesBound;
 
     private WindowState _previousWindowState = WindowState.Normal;
 
@@ -1020,12 +1019,14 @@ public partial class MainWindow : Window
                     TextWrapping.NoWrap,
 
                 TextTrimming =
-                    TextTrimming.CharacterEllipsis,
-
-                Foreground =
-                    (Brush)FindResource(
-                        "ThemeTextSecondaryBrush")
+                    TextTrimming.CharacterEllipsis
             };
+
+            // FindResource로 브러시를 박아 넣으면 테마가 바뀌어도
+            // 그 항목만 옛 색으로 남는다. 참조로 걸어 자동으로 따라가게 한다.
+            textBlock.SetResourceReference(
+                TextBlock.ForegroundProperty,
+                "ThemeTextSecondaryBrush");
 
             var item = new ListBoxItem
             {
@@ -1502,38 +1503,21 @@ public partial class MainWindow : Window
     }
 
 
-    // Resources[키] = 새 브러시 로 갈아끼우면 대입 한 번마다
-    // WPF가 DynamicResource 참조(74개)를 다시 해석하려고 트리를 훑는다.
-    // 21개 키를 교체하면 무효화 스윕이 21번 도는 셈.
+    // 브러시 인스턴스를 재사용하며 Color만 바꾸는 방식은 쓸 수 없다.
+    // WPF가 템플릿·스타일에서 쓰인 브러시를 Freeze 해 버려서
+    // "읽기 전용 상태이므로 속성을 설정할 수 없습니다" 예외로 앱이 죽는다.
     //
-    // 대신 브러시 인스턴스는 최초 1회만 등록하고 이후에는 Color만 바꾼다.
-    // 참조가 그대로라 재해석이 아예 일어나지 않고 다시 그리기만 한다.
-    // (그래서 이 브러시들은 Freeze()할 수 없다 — 얼리면 Color를 못 바꾼다)
-    private SolidColorBrush ThemeBrush(
-        string key,
-        string hex)
+    // 그래서 매번 새 브러시를 만들되, Resources 대입을 BeginInit/EndInit로
+    // 한 묶음으로 처리한다. 대입마다 DynamicResource 참조(74개)를 다시
+    // 해석하던 것이 묶음 끝에서 한 번만 돌게 된다.
+    private static SolidColorBrush Frozen(string hex)
     {
-        Color color =
-            (Color)ColorConverter.ConvertFromString(hex);
+        var brush =
+            new SolidColorBrush(
+                (Color)ColorConverter.ConvertFromString(hex));
 
-        if (_themeBrushes.TryGetValue(
-                key,
-                out SolidColorBrush? existing))
-        {
-            if (existing.Color != color)
-            {
-                existing.Color = color;
-            }
-
-            return existing;
-        }
-
-        var brush = new SolidColorBrush(color);
-
-        _themeBrushes[key] = brush;
-
-        // 최초 1회만 대입 → 무효화 스윕도 이때 한 번뿐
-        Resources[key] = brush;
+        // 이후 수정하지 않으므로 얼려서 렌더링 부기 비용을 줄인다
+        brush.Freeze();
 
         return brush;
     }
@@ -1556,42 +1540,54 @@ public partial class MainWindow : Window
         string selected,
         string caret)
     {
-        ThemeBrush("ThemeWindowBackgroundBrush", window);
-        ThemeBrush("ThemePanelBackgroundBrush", panel);
-        ThemeBrush("ThemePanelSecondaryBrush", panelSecondary);
-        ThemeBrush("ThemeBorderBrush", border);
-        ThemeBrush("ThemeBorderLightBrush", borderLight);
-        ThemeBrush("ThemeTitleBarBackgroundBrush", window);
-        ThemeBrush("ThemeTitleBarForegroundBrush", primary);
-        ThemeBrush("ThemeTitleBarHoverBrush", hover);
-        ThemeBrush("ThemeForegroundBrush", primary);
-        ThemeBrush("ThemeTextPrimaryBrush", primary);
-        ThemeBrush("ThemeTextSecondaryBrush", secondary);
-        ThemeBrush("ThemeTextTertiaryBrush", tertiary);
-        ThemeBrush("ThemeTextMutedBrush", muted);
-        ThemeBrush("ThemeTextDisabledBrush", disabled);
-        ThemeBrush("ThemeReaderBackgroundBrush", readerBackground);
-        ThemeBrush("ThemeReaderTextBrush", readerText);
-        ThemeBrush("ThemeButtonHoverBrush", hover);
-        ThemeBrush("ThemeButtonForegroundBrush", primary);
-        ThemeBrush("ThemeSelectedBrush", selected);
-        ThemeBrush("ThemeCardBackgroundBrush", panelSecondary);
-        ThemeBrush("ThemeBottomBarBackgroundBrush", panel);
-        ThemeBrush("ThemeCaretBrush", caret);
+        Resources.BeginInit();
 
-        // 아래 요소들은 XAML의 DynamicResource 대신 로컬 값으로 칠해져 있다.
-        // 같은 인스턴스를 다시 대입하므로 값이 안 바뀐 것으로 처리되어
-        // 추가 무효화가 발생하지 않는다. 색은 위에서 이미 갱신됐다.
-        Root.Background = _themeBrushes["ThemeWindowBackgroundBrush"];
-        ReaderArea.Background = _themeBrushes["ThemeReaderBackgroundBrush"];
-        TopBar.Background = _themeBrushes["ThemeReaderBackgroundBrush"];
-        LibraryPanel.Background = _themeBrushes["ThemePanelBackgroundBrush"];
-        SettingsPanel.Background = _themeBrushes["ThemePanelBackgroundBrush"];
-        BottomBar.Background = _themeBrushes["ThemeBottomBarBackgroundBrush"];
+        try
+        {
+            Resources["ThemeWindowBackgroundBrush"] = Frozen(window);
+            Resources["ThemePanelBackgroundBrush"] = Frozen(panel);
+            Resources["ThemePanelSecondaryBrush"] = Frozen(panelSecondary);
+            Resources["ThemeBorderBrush"] = Frozen(border);
+            Resources["ThemeBorderLightBrush"] = Frozen(borderLight);
+            Resources["ThemeTitleBarBackgroundBrush"] = Frozen(window);
+            Resources["ThemeTitleBarForegroundBrush"] = Frozen(primary);
+            Resources["ThemeTitleBarHoverBrush"] = Frozen(hover);
+            Resources["ThemeForegroundBrush"] = Frozen(primary);
+            Resources["ThemeTextPrimaryBrush"] = Frozen(primary);
+            Resources["ThemeTextSecondaryBrush"] = Frozen(secondary);
+            Resources["ThemeTextTertiaryBrush"] = Frozen(tertiary);
+            Resources["ThemeTextMutedBrush"] = Frozen(muted);
+            Resources["ThemeTextDisabledBrush"] = Frozen(disabled);
+            Resources["ThemeReaderBackgroundBrush"] = Frozen(readerBackground);
+            Resources["ThemeReaderTextBrush"] = Frozen(readerText);
+            Resources["ThemeButtonHoverBrush"] = Frozen(hover);
+            Resources["ThemeButtonForegroundBrush"] = Frozen(primary);
+            Resources["ThemeSelectedBrush"] = Frozen(selected);
+            Resources["ThemeCardBackgroundBrush"] = Frozen(panelSecondary);
+            Resources["ThemeBottomBarBackgroundBrush"] = Frozen(panel);
+            Resources["ThemeCaretBrush"] = Frozen(caret);
+        }
+        finally
+        {
+            Resources.EndInit();
+        }
 
-        NovelText.Background = Brushes.Transparent;
-        NovelText.Foreground = _themeBrushes["ThemeReaderTextBrush"];
-        NovelText.CaretBrush = _themeBrushes["ThemeCaretBrush"];
+        // Root의 배경과 캐럿 색만 XAML에 DynamicResource가 없어
+        // 코드에서 연결해 준다. 한 번만 걸어 두면 이후 테마 교체는
+        // DynamicResource가 알아서 따라간다.
+        if (!_themeReferencesBound)
+        {
+            Root.SetResourceReference(
+                Panel.BackgroundProperty,
+                "ThemeWindowBackgroundBrush");
+
+            NovelText.SetResourceReference(
+                System.Windows.Controls.Primitives
+                    .TextBoxBase.CaretBrushProperty,
+                "ThemeCaretBrush");
+
+            _themeReferencesBound = true;
+        }
     }
 
 
@@ -1706,6 +1702,10 @@ public partial class MainWindow : Window
     }
 
 
+    // 폭에 관여하는 건 아무것도 건드리지 않는다.
+    // MaxWidth · HorizontalAlignment · 좌우 Margin · 좌우 Padding이
+    // 하나라도 바뀌면 소설 전체가 다시 줄바꿈된다.
+    // 세로 값만 바꾸므로 줄바꿈은 그대로 재사용된다.
     private void ToggleFocusMode()
     {
         _focusMode =
@@ -1713,68 +1713,32 @@ public partial class MainWindow : Window
 
         if (_focusMode)
         {
-            LibraryColumn.Width =
-                new GridLength(0);
+            // 오버레이 패널이 떠 있으면 함께 닫는다
+            LibraryPanel.Visibility =
+                Visibility.Collapsed;
 
-            SettingsColumn.Width =
-                new GridLength(0);
+            SettingsPanel.Visibility =
+                Visibility.Collapsed;
 
             TopBar.Visibility =
                 Visibility.Collapsed;
 
-            Grid.SetColumn(
-                ReaderArea,
-                0);
-
-            Grid.SetColumnSpan(
-                ReaderArea,
-                3);
-
-            NovelText.MaxWidth =
-                double.PositiveInfinity;
-
-            NovelText.HorizontalAlignment =
-                HorizontalAlignment.Stretch;
-
-            NovelText.VerticalAlignment =
-                VerticalAlignment.Stretch;
+            BottomBar.Visibility =
+                Visibility.Collapsed;
 
             NovelText.Margin =
                 new Thickness(0);
 
             NovelText.Padding =
-                new Thickness(30, 30, 30, 30);
-
-            BottomBar.Visibility =
-                Visibility.Collapsed;
+                new Thickness(10, 30, 10, 30);
         }
         else
         {
-            LibraryColumn.Width =
-                new GridLength(250);
-
-            SettingsColumn.Width =
-                new GridLength(270);
-
-            Grid.SetColumn(
-                ReaderArea,
-                1);
-
-            Grid.SetColumnSpan(
-                ReaderArea,
-                1);
-
             TopBar.Visibility =
                 Visibility.Visible;
 
-            NovelText.MaxWidth =
-                950;
-
-            NovelText.HorizontalAlignment =
-                HorizontalAlignment.Center;
-
-            NovelText.VerticalAlignment =
-                VerticalAlignment.Stretch;
+            BottomBar.Visibility =
+                Visibility.Visible;
 
             NovelText.Margin =
                 new Thickness(
@@ -1789,9 +1753,6 @@ public partial class MainWindow : Window
                     20,
                     10,
                     20);
-
-            BottomBar.Visibility =
-                Visibility.Visible;
         }
 
         NovelText.Focus();
@@ -1839,8 +1800,19 @@ public partial class MainWindow : Window
 
 
     // =========================================================
-    // SETTINGS PANEL
+    // SIDE PANELS (OVERLAY)
     // =========================================================
+
+    // 패널은 ReaderArea 위에 겹쳐 있으므로 Visibility만 바꾼다.
+    // ReaderArea의 크기가 그대로라 WPF가 NovelText를 다시 측정하지 않는다.
+    private static void TogglePanel(UIElement panel)
+    {
+        panel.Visibility =
+            panel.Visibility == Visibility.Visible
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+    }
+
 
     private void Settings_Click(
         object sender,
@@ -1849,10 +1821,33 @@ public partial class MainWindow : Window
         if (_focusMode)
             return;
 
-        SettingsColumn.Width =
-            SettingsColumn.Width.Value == 0
-                ? new GridLength(270)
-                : new GridLength(0);
+        TogglePanel(SettingsPanel);
+
+        // 둘이 겹쳐 화면을 다 가리지 않도록 반대쪽은 닫는다
+        if (SettingsPanel.Visibility == Visibility.Visible)
+        {
+            LibraryPanel.Visibility =
+                Visibility.Collapsed;
+        }
+
+        NovelText.Focus();
+    }
+
+
+    private void Library_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        if (_focusMode)
+            return;
+
+        TogglePanel(LibraryPanel);
+
+        if (LibraryPanel.Visibility == Visibility.Visible)
+        {
+            SettingsPanel.Visibility =
+                Visibility.Collapsed;
+        }
 
         NovelText.Focus();
     }
