@@ -15,6 +15,11 @@ public partial class App : Application
 
             MainWindow = mainWindow;
 
+            // Closing은 정상 종료를 커버한다.
+            // 로그오프·시스템 종료까지 방어하기 위한 보강.
+            SessionEnding += (_, _) =>
+                mainWindow.FlushPendingSaves();
+
             mainWindow.Show();
         }
         catch (Exception ex)

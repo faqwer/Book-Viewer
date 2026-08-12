@@ -6,14 +6,24 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace Book_Viewer;
 
 public partial class MainWindow : Window
 {
+    private const double MinLineSpacing = 0.8;
+    private const double MaxLineSpacing = 2.5;
+    private const double LineSpacingStep = 0.1;
+
     private readonly ReaderSettings _settings;
 
-    private readonly List<Book> _books = new();
+    private readonly LibraryData _library;
+
+    // _library.Books와 같은 List 인스턴스를 가리킨다.
+    // UI가 ListBoxItem.Tag + ReferenceEquals로 Book을 식별하므로
+    // 별도 리스트로 복사하면 선택 로직이 조용히 깨진다.
+    private readonly List<Book> _books;
 
     private Book? _currentBook;
 
@@ -22,8 +32,16 @@ public partial class MainWindow : Window
     private bool _darkMode;
     private bool _fullscreen;
     private bool _isRestoringPosition;
+    private bool _isRestoringLibrary;
 
     private double _fontSize;
+    private double _lineSpacing;
+
+    private string _readerFontFamilySource = "Malgun Gothic";
+    private double _baseLineSpacing = 1.0;
+    private double _baseBaseline = 1.0;
+
+    private readonly DispatcherTimer _librarySaveTimer = new();
 
     private WindowState _previousWindowState = WindowState.Normal;
 
@@ -36,16 +54,35 @@ public partial class MainWindow : Window
     {
         _settings = SettingsService.Load();
 
+        _library = LibraryService.Load();
+
+        _books = _library.Books;
+
         _fontSize = Math.Clamp(
             _settings.FontSize,
             12,
             40);
+
+        _lineSpacing = Math.Clamp(
+            _settings.LineSpacing,
+            MinLineSpacing,
+            MaxLineSpacing);
 
         _darkMode = _settings.DarkMode;
 
         InitializeComponent();
 
         ApplySettings();
+
+        // 목록 구성은 _isInitializing이 아직 true인 동안 생성자 안에서.
+        // Loaded에서 하면 사이드바가 한 프레임 늦게 튀어나온다.
+        BuildBookList();
+
+        _librarySaveTimer.Interval =
+            TimeSpan.FromSeconds(1);
+
+        _librarySaveTimer.Tick +=
+            LibrarySaveTimer_Tick;
 
         _isInitializing = false;
 
@@ -59,7 +96,51 @@ public partial class MainWindow : Window
         object sender,
         RoutedEventArgs e)
     {
+        // 본문 텍스트 + 스크롤 복원은 여기서.
+        // RestoreBookPosition()은 측정이 끝난 TextBox를 필요로 한다.
+        RestoreLastOpenedBook();
+
         NovelText.Focus();
+    }
+
+
+    private void RestoreLastOpenedBook()
+    {
+        string path =
+            _library.LastOpenedFilePath;
+
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        Book? book =
+            _books.FirstOrDefault(
+                x => string.Equals(
+                    x.FilePath,
+                    path,
+                    StringComparison.OrdinalIgnoreCase));
+
+        if (book == null ||
+            !File.Exists(book.FilePath))
+        {
+            // 조용히 포기하고 포인터만 비운다
+            _library.LastOpenedFilePath = "";
+            return;
+        }
+
+        _isRestoringLibrary = true;
+
+        try
+        {
+            OpenExistingBook(
+                book,
+                silent: true);
+
+            SelectCurrentBookInList();
+        }
+        finally
+        {
+            _isRestoringLibrary = false;
+        }
     }
 
 
@@ -74,6 +155,29 @@ public partial class MainWindow : Window
 
         NovelText.FontSize =
             _fontSize;
+
+        // 글꼴 고유 줄 간격을 기준값으로 잡아 둔다.
+        // 배율 1.0이 곧 "글꼴 기본 모양"이 되므로 기존 화면이 그대로 유지된다.
+        _readerFontFamilySource =
+            NovelText.FontFamily.Source;
+
+        _baseLineSpacing =
+            NovelText.FontFamily.LineSpacing;
+
+        _baseBaseline =
+            NovelText.FontFamily.Baseline;
+
+        if (_baseLineSpacing <= 0)
+        {
+            _baseLineSpacing = 1.0;
+        }
+
+        if (_baseBaseline <= 0)
+        {
+            _baseBaseline = _baseLineSpacing * 0.8;
+        }
+
+        ApplyLineSpacing();
 
         double opacity =
             Math.Clamp(
@@ -117,6 +221,9 @@ public partial class MainWindow : Window
 
         _settings.FontSize =
             _fontSize;
+
+        _settings.LineSpacing =
+            _lineSpacing;
 
         _settings.Opacity =
             Math.Clamp(
@@ -218,6 +325,10 @@ public partial class MainWindow : Window
                 AddBookToList(_currentBook);
             }
 
+            ValidateBookPosition(
+                _currentBook,
+                text.Length);
+
             NovelText.Text =
                 text;
 
@@ -232,9 +343,16 @@ public partial class MainWindow : Window
 
             RestoreBookPosition();
 
+            UpdateFileStamp(
+                _currentBook,
+                path,
+                text.Length);
+
             RefreshBookmarkList();
 
             SelectCurrentBookInList();
+
+            SaveLibraryNow();
 
             NovelText.Focus();
         }
@@ -270,13 +388,74 @@ public partial class MainWindow : Window
     // BOOK LIST
     // =========================================================
 
+    // 목록 재구성은 사용자가 보던 순서를 뒤섞지 않도록 정렬하지 않는다.
+    private void BuildBookList()
+    {
+        _isRestoringLibrary = true;
+
+        try
+        {
+            BookList.Items.Clear();
+
+            foreach (Book book in _books)
+            {
+                AddBookToList(book);
+            }
+        }
+        finally
+        {
+            _isRestoringLibrary = false;
+        }
+    }
+
+
     private void AddBookToList(Book book)
     {
+        bool fileExists = false;
+
+        try
+        {
+            fileExists =
+                File.Exists(book.FilePath);
+        }
+        catch
+        {
+            // 네트워크 경로 등에서 실패하면 "없음"으로 표시
+        }
+
         var item = new ListBoxItem
         {
-            Content = book.Title,
-            Tag = book
+            Content = fileExists
+                ? book.Title
+                : $"⚠ {book.Title} (파일 없음)",
+
+            Tag = book,
+
+            ToolTip = book.FilePath
         };
+
+        if (!fileExists)
+        {
+            item.Opacity = 0.45;
+        }
+
+        var contextMenu =
+            new ContextMenu();
+
+        var removeMenuItem =
+            new MenuItem
+            {
+                Header = "서재에서 제거"
+            };
+
+        removeMenuItem.Click +=
+            RemoveBook_Click;
+
+        contextMenu.Items.Add(
+            removeMenuItem);
+
+        item.ContextMenu =
+            contextMenu;
 
         BookList.Items.Add(item);
     }
@@ -305,6 +484,11 @@ public partial class MainWindow : Window
         object sender,
         SelectionChangedEventArgs e)
     {
+        // Items.Add가 첫 항목을 current로 승격시켜
+        // 여기까지 흘러들어올 수 있다. 운에 맡기지 않는다.
+        if (_isRestoringLibrary)
+            return;
+
         if (BookList.SelectedItem
             is not ListBoxItem item)
         {
@@ -324,23 +508,34 @@ public partial class MainWindow : Window
     }
 
 
-    private void OpenExistingBook(Book book)
+    // silent: 시작 시 자동 복원 경로. 창이 뜨기도 전에 모달이
+    // 앞을 막지 않도록 실패를 조용히 삼킨다.
+    private void OpenExistingBook(
+        Book book,
+        bool silent = false)
     {
         try
         {
             if (!File.Exists(book.FilePath))
             {
-                MessageBox.Show(
-                    "원본 파일을 찾을 수 없습니다.",
-                    "BOOK VIEWER",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
+                if (!silent)
+                {
+                    MessageBox.Show(
+                        "원본 파일을 찾을 수 없습니다.",
+                        "BOOK VIEWER",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                }
 
                 return;
             }
 
             string text =
                 ReadTextFile(book.FilePath);
+
+            ValidateBookPosition(
+                book,
+                text.Length);
 
             _currentBook =
                 book;
@@ -359,17 +554,93 @@ public partial class MainWindow : Window
 
             RestoreBookPosition();
 
+            UpdateFileStamp(
+                book,
+                book.FilePath,
+                text.Length);
+
             RefreshBookmarkList();
+
+            if (!silent)
+            {
+                SaveLibraryNow();
+            }
 
             NovelText.Focus();
         }
         catch (Exception ex)
         {
-            MessageBox.Show(
-                $"책을 열 수 없습니다.\n\n{ex.Message}",
-                "BOOK VIEWER",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            // "없음"뿐 아니라 접근 거부·잠김·네트워크 타임아웃으로도
+            // 실패할 수 있으므로 여기도 동일하게 억제한다.
+            if (!silent)
+            {
+                MessageBox.Show(
+                    $"책을 열 수 없습니다.\n\n{ex.Message}",
+                    "BOOK VIEWER",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        }
+    }
+
+
+    // =========================================================
+    // POSITION VALIDATION
+    // =========================================================
+
+    private void UpdateFileStamp(
+        Book book,
+        string path,
+        int textLength)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+
+            book.FileLength =
+                info.Length;
+
+            book.FileWriteTimeUtc =
+                info.LastWriteTimeUtc;
+        }
+        catch
+        {
+        }
+
+        book.TextLength =
+            textLength;
+    }
+
+
+    // 원칙: 절대 0으로 되돌리지 않는다.
+    private void ValidateBookPosition(
+        Book book,
+        int currentTextLength)
+    {
+        // 스탬프 없는 구버전 데이터 → 검증 생략, 그대로 신뢰
+        if (book.TextLength <= 0)
+            return;
+
+        if (book.TextLength == currentTextLength)
+            return;
+
+        // txt 소설의 현실적인 변화는 대부분 뒤에 새 화가 붙는 것(append)이고,
+        // 그 경우 앞쪽 오프셋은 그대로 정확하다. 파일이 짧아졌을 때만 잘라낸다.
+        // 비례 재조정은 일부러 하지 않는다 — 그럴듯하지만 틀린 위치가
+        // 정직한 clamp보다 더 헷갈린다.
+        book.LastPosition =
+            Math.Clamp(
+                book.LastPosition,
+                0,
+                currentTextLength);
+
+        foreach (Bookmark bookmark in book.Bookmarks)
+        {
+            bookmark.Position =
+                Math.Clamp(
+                    bookmark.Position,
+                    0,
+                    currentTextLength);
         }
     }
 
@@ -425,7 +696,14 @@ public partial class MainWindow : Window
                 }
                 finally
                 {
-                    _isRestoringPosition = false;
+                    // 이 finally는 DispatcherPriority.Normal에서 도는데
+                    // 이는 Render보다 높다. ScrollToLine이 유발한 배치 패스의
+                    // ScrollChanged가 플래그 해제 뒤에 도착하면 방금 복원한
+                    // 위치를 0으로 파괴하므로, 해제를 렌더 아래로 미룬다.
+                    Dispatcher.BeginInvoke(
+                        new Action(() =>
+                            _isRestoringPosition = false),
+                        DispatcherPriority.Background);
                 }
             }));
     }
@@ -465,19 +743,39 @@ public partial class MainWindow : Window
     }
 
 
+    // 페이지 이동은 전부 PageDown/PageUp/LineDown과 마우스 휠인데
+    // 이들은 스크롤만 하고 캐럿을 움직이지 않는다. NovelText는 읽기 전용이라
+    // 캐럿이 0에 눌러앉으므로 SelectionStart를 읽으면 안 된다.
+    // "화면 맨 위 글자"가 유일하게 올바른 기준이다.
+    private int GetTopVisiblePosition()
+    {
+        if (string.IsNullOrEmpty(NovelText.Text))
+            return 0;
+
+        int firstLine =
+            NovelText.GetFirstVisibleLineIndex();
+
+        if (firstLine < 0)
+            firstLine = 0;
+
+        int position =
+            NovelText.GetCharacterIndexFromLineIndex(
+                firstLine);
+
+        return Math.Clamp(
+            position,
+            0,
+            NovelText.Text.Length);
+    }
+
+
     private void SaveCurrentPosition()
     {
         if (_currentBook == null)
             return;
 
         int position =
-            NovelText.SelectionStart;
-
-        position =
-            Math.Clamp(
-                position,
-                0,
-                NovelText.Text.Length);
+            GetTopVisiblePosition();
 
         _currentBook.LastPosition =
             position;
@@ -486,6 +784,8 @@ public partial class MainWindow : Window
             DateTime.Now;
 
         UpdateProgress();
+
+        ScheduleLibrarySave();
     }
 
 
@@ -542,21 +842,10 @@ public partial class MainWindow : Window
             return;
         }
 
-        int firstLine =
-            NovelText.GetFirstVisibleLineIndex();
-
-        if (firstLine < 0)
-            firstLine = 0;
-
+        // 위치 추적기와 반드시 같은 헬퍼를 써야
+        // 토글 해제 비교(x.Position == position)가 계속 맞는다.
         int position =
-            NovelText.GetCharacterIndexFromLineIndex(
-                firstLine);
-
-        position =
-            Math.Clamp(
-                position,
-                0,
-                NovelText.Text.Length);
+            GetTopVisiblePosition();
 
         Bookmark? existingBookmark =
             _currentBook.Bookmarks.FirstOrDefault(
@@ -568,6 +857,8 @@ public partial class MainWindow : Window
                 existingBookmark);
 
             RefreshBookmarkList();
+
+            SaveLibraryNow();
 
             NovelText.Focus();
 
@@ -590,6 +881,8 @@ public partial class MainWindow : Window
             bookmark);
 
         RefreshBookmarkList();
+
+        SaveLibraryNow();
 
         NovelText.Focus();
     }
@@ -807,6 +1100,8 @@ public partial class MainWindow : Window
 
         UpdateProgress();
 
+        ScheduleLibrarySave();
+
         NovelText.Focus();
     }
 
@@ -848,7 +1143,125 @@ public partial class MainWindow : Window
 
         RefreshBookmarkList();
 
+        SaveLibraryNow();
+
         NovelText.Focus();
+    }
+
+
+    // =========================================================
+    // REMOVE BOOK
+    // =========================================================
+
+    private void RemoveBook_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        if (sender is not MenuItem menuItem)
+            return;
+
+        if (menuItem.Parent
+            is not ContextMenu contextMenu)
+        {
+            return;
+        }
+
+        if (contextMenu.PlacementTarget
+            is not ListBoxItem item)
+        {
+            return;
+        }
+
+        if (item.Tag
+            is not Book book)
+        {
+            return;
+        }
+
+        // 북마크 삭제와 달리 확인을 받는다.
+        // 책 제거는 그 책의 북마크 전부 + 읽던 위치를 함께 버린다.
+        MessageBoxResult result =
+            MessageBox.Show(
+                $"'{book.Title}'을(를) 서재에서 제거할까요?\n\n" +
+                "이 책의 북마크와 읽던 위치가 함께 삭제됩니다.\n" +
+                "원본 파일은 삭제되지 않습니다.",
+                "BOOK VIEWER",
+                MessageBoxButton.OKCancel,
+                MessageBoxImage.Question);
+
+        if (result != MessageBoxResult.OK)
+            return;
+
+        _books.Remove(book);
+
+        if (ReferenceEquals(book, _currentBook))
+        {
+            // ScrollChanged가 null 책에 쓰지 않도록 먼저 끊는다
+            _currentBook = null;
+
+            NovelText.Text = "";
+
+            BookTitle.Text = "책을 열어주세요";
+
+            BookProgress.Text = "";
+
+            PositionText.Text = "0%";
+
+            BookmarkList.Items.Clear();
+
+            EmptyState.Visibility =
+                Visibility.Visible;
+
+            _library.LastOpenedFilePath = "";
+        }
+
+        BuildBookList();
+
+        SelectCurrentBookInList();
+
+        SaveLibraryNow();
+
+        NovelText.Focus();
+    }
+
+
+    // =========================================================
+    // LIBRARY SAVE
+    // =========================================================
+
+    // LastOpenedFilePath를 갱신하는 유일한 지점이라
+    // 어떤 호출부도 포인터 갱신을 빠뜨릴 수 없다.
+    private void SaveLibraryNow()
+    {
+        if (_isInitializing)
+            return;
+
+        // 대기 중인 디바운스도 함께 취소된다
+        _librarySaveTimer.Stop();
+
+        _library.LastOpenedFilePath =
+            _currentBook?.FilePath ?? "";
+
+        LibraryService.Save(_library);
+    }
+
+
+    // 트레일링 엣지 1초 디바운스
+    private void ScheduleLibrarySave()
+    {
+        if (_isInitializing)
+            return;
+
+        _librarySaveTimer.Stop();
+        _librarySaveTimer.Start();
+    }
+
+
+    private void LibrarySaveTimer_Tick(
+        object? sender,
+        EventArgs e)
+    {
+        SaveLibraryNow();
     }
 
 
@@ -875,17 +1288,125 @@ public partial class MainWindow : Window
     private void ChangeFontSize(
         double amount)
     {
-        _fontSize =
+        double next =
             Math.Clamp(
                 _fontSize + amount,
                 12,
                 40);
+
+        if (next == _fontSize)
+            return;
+
+        // 글자 크기가 바뀌면 줄 배치가 통째로 달라진다.
+        // 지금 보던 위치를 잡아 두고 재배치 후 그 자리로 되돌린다.
+        SaveCurrentPosition();
+
+        _fontSize = next;
 
         NovelText.FontSize =
             _fontSize;
 
         FontSizeText.Text =
             _fontSize.ToString("0");
+
+        RestoreBookPosition();
+
+        SaveSettings();
+
+        NovelText.Focus();
+    }
+
+
+    // =========================================================
+    // LINE SPACING
+    // =========================================================
+
+    // WPF TextBox에는 LineHeight가 없다. 줄 높이를 정하는 것은
+    // FontFamily.LineSpacing인데, 이름으로 만든 FontFamily는 불변이라
+    // ("명명된 FontFamily 개체는 수정할 수 없습니다") 값을 못 바꾼다.
+    // 그래서 이름 없는 합성 글꼴을 만들어 실제 글꼴로 매핑하고
+    // 거기에 간격을 지정한다.
+    private void ApplyLineSpacing()
+    {
+        NovelText.FontFamily =
+            IsDefaultLineSpacing()
+                ? new FontFamily(_readerFontFamilySource)
+                : BuildSpacedFontFamily();
+
+        LineSpacingText.Text =
+            _lineSpacing.ToString("0.0");
+    }
+
+
+    // 배율이 기본값이면 합성 글꼴을 거치지 않고 원본을 그대로 쓴다
+    private bool IsDefaultLineSpacing()
+    {
+        return Math.Abs(_lineSpacing - 1.0) < 0.001;
+    }
+
+
+    private FontFamily BuildSpacedFontFamily()
+    {
+        // 기본 생성자로 만든 이름 없는 FontFamily만 수정할 수 있다
+        var family = new FontFamily();
+
+        family.FamilyMaps.Add(
+            new FontFamilyMap
+            {
+                Unicode = "0000-10FFFF",
+                Target = _readerFontFamilySource,
+                Scale = 1.0
+            });
+
+        family.LineSpacing =
+            _baseLineSpacing * _lineSpacing;
+
+        // 베이스라인을 함께 늘려야 넓어진 줄 상자 안에서
+        // 글자가 위로 쏠리지 않는다
+        family.Baseline =
+            _baseBaseline * _lineSpacing;
+
+        return family;
+    }
+
+
+    private void LineSpacingPlus_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        ChangeLineSpacing(LineSpacingStep);
+    }
+
+
+    private void LineSpacingMinus_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        ChangeLineSpacing(-LineSpacingStep);
+    }
+
+
+    private void ChangeLineSpacing(
+        double amount)
+    {
+        double next =
+            Math.Round(
+                Math.Clamp(
+                    _lineSpacing + amount,
+                    MinLineSpacing,
+                    MaxLineSpacing),
+                1);
+
+        if (next == _lineSpacing)
+            return;
+
+        SaveCurrentPosition();
+
+        _lineSpacing = next;
+
+        ApplyLineSpacing();
+
+        RestoreBookPosition();
 
         SaveSettings();
 
@@ -1591,6 +2112,33 @@ public partial class MainWindow : Window
         }
 
 
+        // 줄 간격은 글자 크기와 짝이 되도록 Shift를 더한 조합.
+        // 아래 글자 크기 분기가 Modifiers를 정확히 비교하므로
+        // Ctrl+Shift 조합이 그쪽으로 새지 않는다.
+        if (Keyboard.Modifiers ==
+                (ModifierKeys.Control | ModifierKeys.Shift) &&
+            (e.Key == Key.Add ||
+             e.Key == Key.OemPlus))
+        {
+            ChangeLineSpacing(LineSpacingStep);
+
+            e.Handled = true;
+            return;
+        }
+
+
+        if (Keyboard.Modifiers ==
+                (ModifierKeys.Control | ModifierKeys.Shift) &&
+            (e.Key == Key.Subtract ||
+             e.Key == Key.OemMinus))
+        {
+            ChangeLineSpacing(-LineSpacingStep);
+
+            e.Handled = true;
+            return;
+        }
+
+
         if (Keyboard.Modifiers ==
                 ModifierKeys.Control &&
             (e.Key == Key.Add ||
@@ -1609,6 +2157,17 @@ public partial class MainWindow : Window
              e.Key == Key.OemMinus))
         {
             ChangeFontSize(-1);
+
+            e.Handled = true;
+            return;
+        }
+
+
+        if (Keyboard.Modifiers ==
+                ModifierKeys.Shift &&
+            e.Key == Key.Space)
+        {
+            NovelText.PageUp();
 
             e.Handled = true;
             return;
@@ -1673,7 +2232,18 @@ public partial class MainWindow : Window
         object? sender,
         System.ComponentModel.CancelEventArgs e)
     {
+        FlushPendingSaves();
+    }
+
+
+    // 순서 중요 — 바꾸지 말 것.
+    // 1) 최종 화면 위치를 모델에 반영
+    // 2) 타이머 정지 + 동기 쓰기 → 대기 중 디바운스 유실 방지
+    public void FlushPendingSaves()
+    {
         SaveCurrentPosition();
+
+        SaveLibraryNow();
 
         SaveSettings();
     }

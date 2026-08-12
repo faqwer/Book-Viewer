@@ -4,6 +4,9 @@ public class ReaderSettings
 {
     public double FontSize { get; set; } = 20;
 
+    // 글꼴 고유 줄 간격에 대한 배율. 1.0 = 글꼴 기본값
+    public double LineSpacing { get; set; } = 1.0;
+
     public double Opacity { get; set; } = 1.0;
 
     public bool DarkMode { get; set; } = true;

@@ -7,6 +7,15 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+
+    <!-- exe 파일 자체의 아이콘 (탐색기·바로가기) -->
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WPF SDK가 .ico를 자동 포함하지 않으므로,
+         Window.Icon이 pack URI로 찾을 수 있도록 명시 등록한다. -->
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
 
 </Project>
