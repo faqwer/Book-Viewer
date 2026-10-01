@@ -189,6 +189,27 @@ export async function uploadBook(file) {
 }
 
 
+// 서재에서 제거 — 행은 지우지 않고 deleted_at tombstone만 남긴다 (PC도 다음 동기화 때 뺀다).
+// 본문 파일은 다시 쓰일 일이 없으므로 지워 Storage 용량을 돌려받는다.
+export async function removeBook(book) {
+  const now = new Date().toISOString();
+  check(await sb.from("books").update({ deleted_at: now, updated_at: now }).eq("id", book.id));
+
+  if (book.storage_path) {
+    await sb.storage.from(BUCKET).remove([book.storage_path]).catch(() => {});
+  }
+
+  try {
+    const cache = await caches.open(CONTENT_CACHE);
+    for (const r of await cache.keys()) {
+      if (r.url.includes(`/__content/${book.id}?`)) await cache.delete(r);
+    }
+  } catch {}
+
+  try { localStorage.removeItem(progressKey(book.id)); } catch {}
+}
+
+
 // PC의 File.ReadAllText는 BOM을 떼고 읽는다. 여기서도 떼야 인덱스가 맞는다.
 // \r\n은 절대 정규화하지 않는다 — 바꾸는 순간 이후 모든 인덱스가 밀린다.
 function stripBom(text) {

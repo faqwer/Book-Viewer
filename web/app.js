@@ -10,7 +10,7 @@ import {
   fetchLibrary, cachedLibrary, fetchProgress, loadContent,
   getLocalProgress, setLocalProgress, acceptRemoteProgress, isRemoteNewer, flushProgress,
   fetchBookmarks, addBookmark, deleteBookmark, subscribe,
-  uploadBook, DuplicateBookError,
+  uploadBook, DuplicateBookError, removeBook,
 } from "./sync.js";
 import { Reader } from "./reader.js";
 
@@ -180,7 +180,10 @@ function renderLibrary() {
 
     const li = document.createElement("li");
     li.innerHTML = `
-      <div class="book-title"></div>
+      <div class="book-head">
+        <div class="book-title"></div>
+        <button class="icon book-remove" aria-label="서재에서 제거">✕</button>
+      </div>
       <div class="book-meta"></div>
       <div class="meter"><span></span></div>`;
     li.querySelector(".book-title").textContent = book.title;
@@ -189,6 +192,10 @@ function renderLibrary() {
       : "아직 읽지 않음";
     li.querySelector(".meter span").style.width = `${pct}%`;
     li.addEventListener("click", () => (location.hash = `#/book/${book.id}`));
+    li.querySelector(".book-remove").addEventListener("click", event => {
+      event.stopPropagation();
+      confirmRemoveBook(book);
+    });
     return li;
   }));
 
@@ -207,6 +214,25 @@ async function refreshLibrary() {
     $("library-status").textContent = `오프라인 — 저장된 목록을 보여 줍니다. (${describe(error)})`;
   }
   renderLibrary();
+}
+
+
+// PC의 "서재에서 제거"와 같은 의미 — 원본 파일은 건드리지 않는다
+async function confirmRemoveBook(book) {
+  if (!confirm(`'${book.title}'을(를) 서재에서 제거할까요?\n\n` +
+               "PC를 포함한 모든 기기의 서재에서 빠지고, 북마크와 읽던 위치도 함께 사라집니다.\n" +
+               "PC에 있는 원본 txt 파일은 삭제되지 않습니다.")) {
+    return;
+  }
+
+  try {
+    await removeBook(book);
+    state.library.books = state.library.books.filter(b => b.id !== book.id);
+    renderLibrary();
+    toast("서재에서 제거했습니다.");
+  } catch (error) {
+    toast(`제거하지 못했습니다. ${describe(error)}`);
+  }
 }
 
 
