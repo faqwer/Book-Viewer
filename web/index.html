@@ -56,6 +56,8 @@
     <header class="bar">
       <h1>서재</h1>
       <div class="actions">
+        <button id="add-book-button" class="icon" aria-label="책 추가">＋</button>
+        <input id="add-book-input" type="file" accept=".txt,text/plain" multiple hidden>
         <button id="refresh-button" class="icon" aria-label="새로고침">↻</button>
         <button id="theme-button-lib" class="icon" aria-label="테마 변경">☀</button>
         <button id="logout-button" class="icon" aria-label="로그아웃">⎋</button>
@@ -69,7 +71,7 @@
     <div id="library-empty" class="center empty" hidden>
       <div>
         <div class="big">📚</div>
-        <p class="muted">아직 올라온 책이 없습니다.<br>PC 앱에서 로그인하고 책을 열면 여기에 나타납니다.</p>
+        <p class="muted">아직 올라온 책이 없습니다.<br>위의 ＋ 버튼으로 폰에 있는 txt를 올리거나,<br>PC 앱에서 로그인하면 PC 서재가 여기에 나타납니다.</p>
       </div>
     </div>
   </section>

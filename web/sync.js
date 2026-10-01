@@ -104,6 +104,91 @@ export async function loadContent(book) {
 }
 
 
+// =========================================================
+// UPLOAD — 폰에서 txt를 골라 서재에 올린다
+// =========================================================
+
+// 옛날 txt는 EUC-KR이 많다. UTF-8로 엄격하게 읽어 보고 깨지면 EUC-KR로 읽는다.
+// 어느 쪽이든 올리는 것은 UTF-8(BOM 없음)이라, PC는 받은 사본을 그대로 읽어
+// 글자 하나까지 같은 문자열 → 같은 인덱스를 보게 된다.
+function decodeText(buffer) {
+  const b = new Uint8Array(buffer);
+  if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder("utf-16le").decode(b);
+  if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder("utf-16be").decode(b);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(b);
+  } catch {
+    return new TextDecoder("euc-kr").decode(b);
+  }
+}
+
+
+// PC BookContentService.Hash와 같은 정의: SHA-256(UTF-8 바이트), 소문자 hex
+async function sha256Hex(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+
+
+export class DuplicateBookError extends Error {}
+
+
+export async function uploadBook(file) {
+  const text = stripBom(decodeText(await file.arrayBuffer()));
+  const bytes = new TextEncoder().encode(text);
+  const hash = await sha256Hex(bytes);
+  const title = file.name.replace(/\.[^.]+$/, "");
+
+  const { data: { session } } = await sb.auth.getSession();
+  const userId = session.user.id;
+
+  // 같은 내용의 책이 이미 있으면 새로 만들지 않는다.
+  // 본문 업로드가 중간에 실패해 행만 남은 경우는 그 행을 이어서 쓴다.
+  const existing = await sb.from("books")
+    .select("id,storage_path")
+    .eq("content_hash", hash)
+    .is("deleted_at", null)
+    .then(check);
+
+  if (existing[0]?.storage_path) throw new DuplicateBookError(title);
+
+  const id = existing[0]?.id ?? crypto.randomUUID();
+
+  if (!existing[0]) {
+    check(await sb.from("books").insert({
+      id,
+      title,
+      content_hash: hash,
+      text_length: text.length,
+    }));
+  }
+
+  const path = `${userId}/${id}.txt`;
+
+  check(await sb.storage.from(BUCKET).upload(path, new Blob([bytes], {
+    type: "text/plain;charset=utf-8",
+  }), { upsert: true, contentType: "text/plain;charset=utf-8" }));
+
+  const now = new Date().toISOString();
+  check(await sb.from("books").update({
+    title,
+    storage_path: path,
+    uploaded_hash: hash,
+    updated_at: now,
+  }).eq("id", id));
+
+  // 방금 올린 책은 다시 받지 않고 바로 열리게
+  try {
+    const cache = await caches.open(CONTENT_CACHE);
+    await cache.put(cacheKey({ id, uploaded_hash: hash }), new Response(text, {
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    }));
+  } catch {}
+
+  return { id, title };
+}
+
+
 // PC의 File.ReadAllText는 BOM을 떼고 읽는다. 여기서도 떼야 인덱스가 맞는다.
 // \r\n은 절대 정규화하지 않는다 — 바꾸는 순간 이후 모든 인덱스가 밀린다.
 function stripBom(text) {

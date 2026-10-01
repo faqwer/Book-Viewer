@@ -10,6 +10,7 @@ import {
   fetchLibrary, cachedLibrary, fetchProgress, loadContent,
   getLocalProgress, setLocalProgress, acceptRemoteProgress, isRemoteNewer, flushProgress,
   fetchBookmarks, addBookmark, deleteBookmark, subscribe,
+  uploadBook, DuplicateBookError,
 } from "./sync.js";
 import { Reader } from "./reader.js";
 
@@ -206,6 +207,39 @@ async function refreshLibrary() {
     $("library-status").textContent = `오프라인 — 저장된 목록을 보여 줍니다. (${describe(error)})`;
   }
   renderLibrary();
+}
+
+
+// 여러 권을 골라도 한 권씩 순서대로 올린다 (폰 메모리 · 회선 배려)
+async function addBooks(files) {
+  if (!files.length) return;
+  if (!navigator.onLine) {
+    toast("책 추가는 온라인에서만 할 수 있습니다.");
+    return;
+  }
+
+  const added = [];
+  const skipped = [];
+  const failed = [];
+
+  for (const [i, file] of [...files].entries()) {
+    $("library-status").textContent = `올리는 중… (${i + 1}/${files.length}) ${file.name}`;
+    try {
+      added.push((await uploadBook(file)).title);
+    } catch (error) {
+      if (error instanceof DuplicateBookError) skipped.push(error.message);
+      else failed.push(`${file.name}: ${describe(error)}`);
+    }
+  }
+
+  const parts = [];
+  if (added.length) parts.push(`${added.length}권 추가`);
+  if (skipped.length) parts.push(`이미 있는 책 ${skipped.length}권 건너뜀`);
+  if (failed.length) parts.push(`실패 ${failed.length}권 — ${failed.join(", ")}`);
+  toast(parts.join(" · "));
+
+  await refreshLibrary();
+  if (failed.length) $("library-status").textContent = `실패: ${failed.join(", ")}`;
 }
 
 
@@ -500,6 +534,12 @@ function bindEvents() {
   $("signup-button").addEventListener("click", signUp);
   $("logout-button").addEventListener("click", signOut);
   $("refresh-button").addEventListener("click", refreshLibrary);
+  $("add-book-button").addEventListener("click", () => $("add-book-input").click());
+  $("add-book-input").addEventListener("change", e => {
+    const files = [...e.target.files];
+    e.target.value = ""; // 같은 파일을 다시 골라도 change가 오도록
+    addBooks(files);
+  });
   $("theme-button-lib").addEventListener("click", toggleTheme);
 
   $("back-button").addEventListener("click", () => (location.hash = "#/"));
