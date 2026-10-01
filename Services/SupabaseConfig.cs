@@ -7,9 +7,9 @@ namespace Book_Viewer.Services;
 // web/config.js에도 같은 값을 넣어야 모바일이 같은 서재를 본다.
 public static class SupabaseConfig
 {
-    public const string Url = "";
+    public const string Url = "https://nougnlneehpkaibthlnq.supabase.co";
 
-    public const string AnonKey = "";
+    public const string AnonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5vdWdubG5lZWhwa2FpYnRobG5xIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY2NDk1MjksImV4cCI6MjEwMjIyNTUyOX0.9qYVR-JiRpJN5fn5So_4DzPYoc2Ejwcn4uZkaWdI4Ug";
 
     public const string ContentBucket = "book-content";
 

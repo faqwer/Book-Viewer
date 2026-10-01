@@ -376,9 +376,10 @@ publish/
    - `web/config.js`의 `SUPABASE_URL` · `SUPABASE_ANON_KEY`
 
    두 곳에 같은 값을 넣습니다. **`service_role` 키는 절대 넣지 마세요.**
-4. 웹 리더 배포: GitHub 저장소 → **Settings → Pages → Source: GitHub Actions**.
-   이후 `main`에 `web/`이 바뀌어 push될 때마다 자동 배포됩니다
-   (`https://<사용자>.github.io/Book-Viewer/`).
+4. 웹 리더 배포 ([Vercel](https://vercel.com) 무료 Hobby 플랜 — 개인 계정의 비공개 저장소도 됨):
+   **Add New → Project** → 이 저장소 **Import** →
+   Framework Preset **Other**, Root Directory **`web`**, Build Command · Output Directory는 비워 둠 → **Deploy**.
+   이후 `main`에 push될 때마다 자동 배포됩니다 (`https://<프로젝트>.vercel.app`).
 5. Supabase → **Authentication → URL Configuration**의 **Site URL**에 위 주소를 넣습니다
    (회원가입 확인 메일의 링크가 이 주소로 돌아옵니다).
 

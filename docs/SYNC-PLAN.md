@@ -9,7 +9,7 @@
 - [x] **Phase 2** — PC(WPF) 인증 + 서재 / 북마크 / 읽던 위치 동기화
 - [x] **Phase 3** — 본문 txt를 Storage에 업로드
 - [x] **Phase 4** — 모바일 웹 리더 (PWA)
-- [x] **Phase 5** — 배포 워크플로(`.github/workflows/pages.yml`) · README 14장
+- [x] **Phase 5** — Vercel 배포(Root Directory `web`) · README 14장
 
 ## 구현하며 계획에서 바꾼 것
 
@@ -392,7 +392,7 @@ web/
 
 # Phase 5 — 배포 · 문서
 
-- `web/`을 **Cloudflare Pages** 또는 **GitHub Pages**에 올린다. 정적 파일이라 빌드 단계가 없다.
+- `web/`을 **Vercel**(Root Directory `web`, 빌드 없음)에 올린다. GitHub Pages는 비공개 저장소에서 유료라 쓰지 않는다.
   Supabase Auth 대시보드의 `Site URL` / `Redirect URLs`에 그 도메인을 등록한다.
 - 구현 중 알게 된 함정은 이 문서에 `> 구현 메모:` 인용문으로 남긴다 —
   `docs/PLAN.md`의 줄 간격 · 투명도 메모와 같은 형식.
