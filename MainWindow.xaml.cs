@@ -776,6 +776,27 @@ public partial class MainWindow : Window
     }
 
 
+    // 집중모드(세로 Margin) · 전체화면(타이틀바 접힘) · 최대화 · 창 크기 조절은
+    // 전부 NovelText의 크기를 바꾼다. WPF는 스크롤 오프셋을 픽셀로 유지하므로
+    // 그대로 두면 "화면 맨 위 글자"가 달라지고, 그 레이아웃이 일으킨
+    // ScrollChanged가 틀어진 위치를 LastPosition에 덮어쓴다.
+    //
+    // 레이아웃 패스는 SizeChanged를 LayoutUpdated(→ ScrollChanged)보다 먼저
+    // 발생시킨다. 여기서 복원을 걸면 플래그가 먼저 서서 덮어쓰기가 막히고,
+    // LastPosition은 크기 변경 직전의 값 그대로 남는다.
+    // 토글마다 감싸지 않고 여기 한 곳에서 처리해야 타이틀바 더블클릭처럼
+    // WindowChrome이 직접 처리하는 경로까지 빠짐없이 덮는다.
+    private void NovelText_SizeChanged(
+        object sender,
+        SizeChangedEventArgs e)
+    {
+        if (_currentBook == null)
+            return;
+
+        RestoreBookPosition();
+    }
+
+
     // 페이지 이동은 전부 PageDown/PageUp/LineDown과 마우스 휠인데
     // 이들은 스크롤만 하고 캐럿을 움직이지 않는다. NovelText는 읽기 전용이라
     // 캐럿이 0에 눌러앉으므로 SelectionStart를 읽으면 안 된다.
