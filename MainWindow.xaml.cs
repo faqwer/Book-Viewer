@@ -49,6 +49,23 @@ public partial class MainWindow : Window
 
     private WindowState _previousWindowState = WindowState.Normal;
 
+    private readonly SyncService _sync;
+
+    // 스크롤 · 북마크 이동 → 5초, 북마크 · 책 변경 → 1초 디바운스로 push
+    private readonly DispatcherTimer _syncPushTimer = new();
+
+    // 창이 활성 상태일 때 다른 기기의 변경을 주기적으로 받아 온다
+    private readonly DispatcherTimer _syncPollTimer = new();
+
+    // 책을 연 뒤 사용자가 직접 위치를 옮겼는지.
+    // 옮기기 전이면 더 새로운 원격 위치로 조용히 복원하고,
+    // 옮긴 뒤라면 화면을 튀게 하지 않고 배너로만 알린다.
+    private bool _scrolledSinceOpen;
+
+    private ProgressRow? _pendingRemoteProgress;
+
+    private bool _closeAfterSync;
+
 
     // =========================================================
     // CONSTRUCTOR
@@ -94,9 +111,33 @@ public partial class MainWindow : Window
         _settingsSaveTimer.Tick +=
             SettingsSaveTimer_Tick;
 
+        _sync = new SyncService(
+            _library,
+            SaveLibraryNow);
+
+        _sync.StateChanged +=
+            UpdateSyncUi;
+
+        _sync.LibraryChanged +=
+            Sync_LibraryChanged;
+
+        _sync.RemoteProgressArrived +=
+            Sync_RemoteProgressArrived;
+
+        _syncPushTimer.Tick +=
+            SyncPushTimer_Tick;
+
+        _syncPollTimer.Interval =
+            TimeSpan.FromSeconds(30);
+
+        _syncPollTimer.Tick +=
+            SyncPollTimer_Tick;
+
         _isInitializing = false;
 
         Closing += MainWindow_Closing;
+
+        Activated += MainWindow_Activated;
 
         Loaded += MainWindow_Loaded;
     }
@@ -111,6 +152,14 @@ public partial class MainWindow : Window
         RestoreLastOpenedBook();
 
         NovelText.Focus();
+
+        // 네트워크는 창이 뜬 뒤에 시작한다.
+        // 생성자에서 하면 창이 뜨는 것 자체가 네트워크에 묶인다.
+        _sync.Start();
+
+        _syncPollTimer.Start();
+
+        UpdateSyncUi();
     }
 
 
@@ -380,6 +429,10 @@ public partial class MainWindow : Window
                 path,
                 text.Length);
 
+            OnBookOpened(
+                _currentBook,
+                text);
+
             RefreshBookmarkList();
 
             SelectCurrentBookInList();
@@ -399,20 +452,10 @@ public partial class MainWindow : Window
     }
 
 
-    private string ReadTextFile(string path)
+    // 클라우드에 올리는 문자열과 반드시 같아야 하므로 한 곳에서만 정의한다
+    private static string ReadTextFile(string path)
     {
-        try
-        {
-            return File.ReadAllText(
-                path,
-                System.Text.Encoding.UTF8);
-        }
-        catch
-        {
-            return File.ReadAllText(
-                path,
-                System.Text.Encoding.Default);
-        }
+        return BookContentService.ReadText(path);
     }
 
 
@@ -457,9 +500,11 @@ public partial class MainWindow : Window
 
         var item = new ListBoxItem
         {
-            Content = fileExists
-                ? book.Title
-                : $"⚠ {book.Title} (파일 없음)",
+            Content = !fileExists
+                ? $"⚠ {book.Title} (파일 없음)"
+                : BookContentService.IsCloudCopy(book.FilePath)
+                    ? $"☁ {book.Title}"
+                    : book.Title,
 
             Tag = book,
 
@@ -590,6 +635,10 @@ public partial class MainWindow : Window
                 book,
                 book.FilePath,
                 text.Length);
+
+            OnBookOpened(
+                book,
+                text);
 
             RefreshBookmarkList();
 
@@ -831,6 +880,19 @@ public partial class MainWindow : Window
         int position =
             GetTopVisiblePosition();
 
+        // 글꼴 변경 · 종료 같은 경로도 여기를 지나간다.
+        // 실제로 위치가 바뀐 경우만 "이 기기에서 읽었다"로 기록해야
+        // 다른 기기의 더 새로운 위치를 괜히 덮어쓰지 않는다.
+        if (position != _currentBook.LastPosition)
+        {
+            _currentBook.PositionUpdatedAt =
+                SyncService.Now();
+
+            _scrolledSinceOpen = true;
+
+            ScheduleSyncPush(TimeSpan.FromSeconds(5));
+        }
+
         _currentBook.LastPosition =
             position;
 
@@ -903,33 +965,30 @@ public partial class MainWindow : Window
 
         Bookmark? existingBookmark =
             _currentBook.Bookmarks.FirstOrDefault(
-                x => x.Position == position);
+                x => !x.Deleted &&
+                     x.Position == position);
 
         if (existingBookmark != null)
         {
-            _currentBook.Bookmarks.Remove(
+            _sync.DeleteBookmark(
+                _currentBook,
                 existingBookmark);
 
             RefreshBookmarkList();
 
             SaveLibraryNow();
 
+            ScheduleSyncPush(TimeSpan.FromSeconds(1));
+
             NovelText.Focus();
 
             return;
         }
 
-        var bookmark = new Bookmark
-        {
-            Title =
+        Bookmark bookmark =
+            _sync.CreateBookmark(
                 GetFirstVisibleSentence(position),
-
-            Position =
-                position,
-
-            CreatedAt =
-                DateTime.Now
-        };
+                position);
 
         _currentBook.Bookmarks.Add(
             bookmark);
@@ -937,6 +996,8 @@ public partial class MainWindow : Window
         RefreshBookmarkList();
 
         SaveLibraryNow();
+
+        ScheduleSyncPush(TimeSpan.FromSeconds(1));
 
         NovelText.Focus();
     }
@@ -1029,6 +1090,7 @@ public partial class MainWindow : Window
 
         foreach (Bookmark bookmark in
                  _currentBook.Bookmarks
+                     .Where(x => !x.Deleted)
                      .OrderBy(x => x.Position))
         {
             var textBlock = new TextBlock
@@ -1152,6 +1214,15 @@ public partial class MainWindow : Window
 
             _currentBook.LastReadTime =
                 DateTime.Now;
+
+            _currentBook.PositionUpdatedAt =
+                SyncService.Now();
+
+            _scrolledSinceOpen = true;
+
+            HideRemoteBanner();
+
+            ScheduleSyncPush(TimeSpan.FromSeconds(5));
         }
 
         UpdateProgress();
@@ -1194,12 +1265,15 @@ public partial class MainWindow : Window
             return;
         }
 
-        _currentBook.Bookmarks.Remove(
+        _sync.DeleteBookmark(
+            _currentBook,
             bookmark);
 
         RefreshBookmarkList();
 
         SaveLibraryNow();
+
+        ScheduleSyncPush(TimeSpan.FromSeconds(1));
 
         NovelText.Focus();
     }
@@ -1248,27 +1322,13 @@ public partial class MainWindow : Window
         if (result != MessageBoxResult.OK)
             return;
 
+        _sync.OnBookRemoved(book);
+
         _books.Remove(book);
 
         if (ReferenceEquals(book, _currentBook))
         {
-            // ScrollChanged가 null 책에 쓰지 않도록 먼저 끊는다
-            _currentBook = null;
-
-            NovelText.Text = "";
-
-            BookTitle.Text = "책을 열어주세요";
-
-            BookProgress.Text = "";
-
-            PositionText.Text = "0%";
-
-            BookmarkList.Items.Clear();
-
-            EmptyState.Visibility =
-                Visibility.Visible;
-
-            _library.LastOpenedFilePath = "";
+            CloseCurrentBook();
         }
 
         BuildBookList();
@@ -1277,7 +1337,33 @@ public partial class MainWindow : Window
 
         SaveLibraryNow();
 
+        ScheduleSyncPush(TimeSpan.FromSeconds(1));
+
         NovelText.Focus();
+    }
+
+
+    private void CloseCurrentBook()
+    {
+        // ScrollChanged가 null 책에 쓰지 않도록 먼저 끊는다
+        _currentBook = null;
+
+        HideRemoteBanner();
+
+        NovelText.Text = "";
+
+        BookTitle.Text = "책을 열어주세요";
+
+        BookProgress.Text = "";
+
+        PositionText.Text = "0%";
+
+        BookmarkList.Items.Clear();
+
+        EmptyState.Visibility =
+            Visibility.Visible;
+
+        _library.LastOpenedFilePath = "";
     }
 
 
@@ -1948,11 +2034,23 @@ public partial class MainWindow : Window
     // KEYBOARD - PREVIEW
     // =========================================================
 
+    // 로그인 입력란에서 ← → Space가 페이지 넘김으로 새면 안 된다
+    private bool IsTypingInInput()
+    {
+        return Keyboard.FocusedElement is PasswordBox ||
+               (Keyboard.FocusedElement is TextBox box &&
+                !ReferenceEquals(box, NovelText));
+    }
+
+
     private void Window_PreviewKeyDown(
         object sender,
         KeyEventArgs e)
     {
         if (Keyboard.Modifiers != ModifierKeys.None)
+            return;
+
+        if (IsTypingInInput())
             return;
 
         switch (e.Key)
@@ -2023,6 +2121,13 @@ public partial class MainWindow : Window
         object sender,
         KeyEventArgs e)
     {
+        if (IsTypingInInput() &&
+            e.Key != Key.F9 &&
+            e.Key != Key.F11)
+        {
+            return;
+        }
+
         if (e.Key == Key.Home)
         {
             NovelText.ScrollToHome();
@@ -2210,14 +2315,384 @@ public partial class MainWindow : Window
 
 
     // =========================================================
+    // SYNC
+    // =========================================================
+
+    private void OnBookOpened(
+        Book book,
+        string text)
+    {
+        _scrolledSinceOpen = false;
+
+        HideRemoteBanner();
+
+        _sync.OnBookOpened(
+            book,
+            text);
+
+        // 다른 기기에서 더 읽었는지 바로 확인한다.
+        // 아직 스크롤 전이므로 더 새로운 위치가 오면 조용히 그리로 간다.
+        _ = _sync.SyncAsync();
+    }
+
+
+    private void ScheduleSyncPush(TimeSpan delay)
+    {
+        if (!_sync.IsSignedIn)
+            return;
+
+        _syncPushTimer.Stop();
+
+        _syncPushTimer.Interval = delay;
+
+        _syncPushTimer.Start();
+    }
+
+
+    private void SyncPushTimer_Tick(
+        object? sender,
+        EventArgs e)
+    {
+        _syncPushTimer.Stop();
+
+        _ = _sync.SyncAsync(pull: false);
+    }
+
+
+    private void SyncPollTimer_Tick(
+        object? sender,
+        EventArgs e)
+    {
+        if (IsActive)
+        {
+            _ = _sync.SyncAsync();
+        }
+    }
+
+
+    // 폰으로 읽다가 PC 앞에 앉아 창을 누르는 순간이 가장 흔한 시나리오다
+    private void MainWindow_Activated(
+        object? sender,
+        EventArgs e)
+    {
+        if (_sync.IsSignedIn &&
+            DateTime.Now - _sync.LastSyncedAt > TimeSpan.FromSeconds(10))
+        {
+            _ = _sync.SyncAsync();
+        }
+    }
+
+
+    private void Sync_LibraryChanged()
+    {
+        BuildBookList();
+
+        // 다른 기기에서 지금 보던 책을 서재에서 제거했다
+        if (_currentBook != null &&
+            !_books.Contains(_currentBook))
+        {
+            CloseCurrentBook();
+        }
+
+        SelectCurrentBookInList();
+
+        RefreshBookmarkList();
+    }
+
+
+    private void Sync_RemoteProgressArrived(
+        Book book,
+        ProgressRow row)
+    {
+        bool isCurrent =
+            ReferenceEquals(book, _currentBook);
+
+        // 지금 보는 책이 아니거나, 열고 나서 아직 움직이지 않았다면 그대로 받는다
+        if (!isCurrent ||
+            !_scrolledSinceOpen ||
+            row.Position == book.LastPosition)
+        {
+            SyncService.AcceptRemoteProgress(book, row);
+
+            if (isCurrent)
+            {
+                RestoreBookPosition();
+            }
+
+            return;
+        }
+
+        // 읽고 있는 도중에 화면이 튀는 것은 동기화가 만들 수 있는 최악의 경험이다.
+        // 자동으로 옮기지 않고 사용자가 누를 때만 이동한다.
+        ShowRemoteBanner(row);
+    }
+
+
+    private void ShowRemoteBanner(ProgressRow row)
+    {
+        _pendingRemoteProgress = row;
+
+        int total =
+            Math.Max(1, NovelText.Text.Length);
+
+        double percent =
+            Math.Clamp(
+                (double)row.Position / total * 100.0,
+                0,
+                100);
+
+        bool isMobile =
+            string.IsNullOrEmpty(row.Device) ||
+            row.Device == "모바일";
+
+        string device =
+            isMobile
+                ? "📱 폰"
+                : $"💻 {row.Device}";
+
+        RemoteBannerText.Text =
+            $"{device}에서 {percent:0}%까지 읽었습니다";
+
+        RemoteBanner.Visibility =
+            Visibility.Visible;
+    }
+
+
+    private void HideRemoteBanner()
+    {
+        _pendingRemoteProgress = null;
+
+        RemoteBanner.Visibility =
+            Visibility.Collapsed;
+    }
+
+
+    private void RemoteBannerContinue_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        if (_currentBook != null &&
+            _pendingRemoteProgress != null)
+        {
+            SyncService.AcceptRemoteProgress(
+                _currentBook,
+                _pendingRemoteProgress);
+
+            RestoreBookPosition();
+
+            SaveLibraryNow();
+        }
+
+        HideRemoteBanner();
+
+        NovelText.Focus();
+    }
+
+
+    // 무시 = "이 기기의 위치가 맞다". 지금 위치를 최신으로 올려
+    // 같은 배너가 다음 동기화 때 다시 뜨지 않게 한다.
+    private void RemoteBannerDismiss_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        if (_currentBook != null)
+        {
+            _currentBook.PositionUpdatedAt =
+                SyncService.Now();
+
+            ScheduleSyncPush(TimeSpan.FromSeconds(1));
+        }
+
+        HideRemoteBanner();
+
+        NovelText.Focus();
+    }
+
+
+    private void UpdateSyncUi()
+    {
+        SyncState state =
+            _sync.State;
+
+        bool signedIn =
+            state is SyncState.Syncing
+                  or SyncState.Synced
+                  or SyncState.Offline;
+
+        AccountNotConfiguredText.Visibility =
+            state == SyncState.NotConfigured
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+
+        SignedOutPanel.Visibility =
+            state == SyncState.SignedOut
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+
+        SignedInPanel.Visibility =
+            signedIn
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+
+        if (state == SyncState.SignedOut &&
+            !string.IsNullOrEmpty(_sync.StatusMessage))
+        {
+            AccountMessage.Text =
+                _sync.StatusMessage;
+        }
+
+        AccountEmail.Text =
+            _sync.Email;
+
+        SyncStatusText.Text =
+            _sync.StatusMessage;
+
+        SyncDot.Visibility =
+            signedIn
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+
+        SyncDot.Fill =
+            state switch
+            {
+                SyncState.Synced => Frozen("#4CAF50"),
+                SyncState.Syncing => Frozen("#E0A030"),
+                _ => Frozen("#888888")
+            };
+
+        SyncDot.ToolTip =
+            _sync.StatusMessage;
+    }
+
+
+    private async void SignIn_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        await RunAccountActionAsync(
+            "로그인 중…",
+            async () =>
+            {
+                await _sync.SignInAsync(
+                    EmailBox.Text.Trim(),
+                    PasswordBox.Password);
+
+                return "";
+            });
+    }
+
+
+    private async void SignUp_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        await RunAccountActionAsync(
+            "가입 중…",
+            async () =>
+            {
+                bool signedIn =
+                    await _sync.SignUpAsync(
+                        EmailBox.Text.Trim(),
+                        PasswordBox.Password);
+
+                return signedIn
+                    ? ""
+                    : "확인 메일을 보냈습니다. 메일의 링크를 누른 뒤 로그인해 주세요.";
+            });
+    }
+
+
+    private async Task RunAccountActionAsync(
+        string progressMessage,
+        Func<Task<string>> action)
+    {
+        if (string.IsNullOrWhiteSpace(EmailBox.Text) ||
+            string.IsNullOrEmpty(PasswordBox.Password))
+        {
+            AccountMessage.Text =
+                "이메일과 비밀번호를 입력해 주세요.";
+
+            return;
+        }
+
+        SignedOutPanel.IsEnabled = false;
+
+        AccountMessage.Text =
+            progressMessage;
+
+        try
+        {
+            AccountMessage.Text =
+                await action();
+
+            PasswordBox.Clear();
+        }
+        catch (Exception ex)
+        {
+            AccountMessage.Text =
+                SyncService.Describe(ex);
+        }
+        finally
+        {
+            SignedOutPanel.IsEnabled = true;
+        }
+    }
+
+
+    private async void SignOut_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        AccountMessage.Text = "";
+
+        await _sync.SignOutAsync();
+    }
+
+
+    private void SyncNow_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        _ = _sync.SyncAsync();
+    }
+
+
+    // =========================================================
     // CLOSE
     // =========================================================
 
-    private void MainWindow_Closing(
+    private async void MainWindow_Closing(
         object? sender,
         System.ComponentModel.CancelEventArgs e)
     {
         FlushPendingSaves();
+
+        if (_closeAfterSync ||
+            !_sync.HasPendingPush)
+        {
+            return;
+        }
+
+        // 아직 못 올린 위치 · 북마크가 있으면 창만 먼저 감추고
+        // 최대 2초 동안 올려 본다. 실패해도 종료를 막지 않는다.
+        // (UI 스레드를 Wait()로 막으면 await 복귀 지점이 없어 교착된다)
+        e.Cancel = true;
+
+        _closeAfterSync = true;
+
+        Hide();
+
+        try
+        {
+            await Task.WhenAny(
+                _sync.SyncAsync(pull: false),
+                Task.Delay(TimeSpan.FromSeconds(2)));
+        }
+        catch
+        {
+        }
+
+        Close();
     }
 
 

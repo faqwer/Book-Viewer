@@ -103,6 +103,10 @@ public static class LibraryService
 
         data.LastOpenedFilePath ??= "";
 
+        data.PendingBookDeletions ??= new List<string>();
+
+        data.SyncUserId ??= "";
+
         data.Books.RemoveAll(
             x => x == null ||
                  string.IsNullOrWhiteSpace(x.FilePath));

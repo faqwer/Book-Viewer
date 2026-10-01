@@ -9,4 +9,11 @@ public class LibraryData
     public string LastOpenedFilePath { get; set; } = "";
 
     public List<Book> Books { get; set; } = new();
+
+
+    // 서재에서 제거했지만 아직 클라우드에 tombstone을 못 올린 책의 RemoteId
+    public List<string> PendingBookDeletions { get; set; } = new();
+
+    // RemoteId들이 어느 계정의 것인지. 다른 계정으로 로그인하면 연결을 끊는다
+    public string SyncUserId { get; set; } = "";
 }
