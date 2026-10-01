@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#181818">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Book Viewer</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <script>
+    // 첫 프레임부터 저장된 테마로 — 흰 화면 깜빡임 방지
+    try { document.documentElement.dataset.theme = localStorage.getItem("bv:theme") || "dark"; } catch {}
+  </script>
+</head>
+<body>
+
+  <!-- 설정 안 됨 -->
+  <section id="view-setup" class="view center" hidden>
+    <div class="panel">
+      <h1>📖 Book Viewer</h1>
+      <p class="muted">Supabase 설정이 비어 있습니다.<br><code>web/config.js</code>에 URL과 anon 키를 넣어 주세요.</p>
+    </div>
+  </section>
+
+
+  <!-- 로그인 -->
+  <section id="view-login" class="view center" hidden>
+    <form id="login-form" class="panel">
+      <h1>📖 Book Viewer</h1>
+      <p class="muted">PC 앱과 같은 계정으로 로그인하세요.</p>
+
+      <label>이메일
+        <input id="login-email" type="email" autocomplete="username" required>
+      </label>
+
+      <label>비밀번호
+        <input id="login-password" type="password" autocomplete="current-password" required minlength="6">
+      </label>
+
+      <div class="row">
+        <button type="submit" class="primary">로그인</button>
+        <button type="button" id="signup-button">회원가입</button>
+      </div>
+
+      <p id="login-message" class="muted small" role="status"></p>
+    </form>
+  </section>
+
+
+  <!-- 서재 -->
+  <section id="view-library" class="view" hidden>
+    <header class="bar">
+      <h1>서재</h1>
+      <div class="actions">
+        <button id="refresh-button" class="icon" aria-label="새로고침">↻</button>
+        <button id="theme-button-lib" class="icon" aria-label="테마 변경">☀</button>
+        <button id="logout-button" class="icon" aria-label="로그아웃">⎋</button>
+      </div>
+    </header>
+
+    <p id="library-status" class="muted small status"></p>
+
+    <ul id="book-list" class="book-list"></ul>
+
+    <div id="library-empty" class="center empty" hidden>
+      <div>
+        <div class="big">📚</div>
+        <p class="muted">아직 올라온 책이 없습니다.<br>PC 앱에서 로그인하고 책을 열면 여기에 나타납니다.</p>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- 리더 -->
+  <section id="view-reader" class="view reader" hidden>
+    <div id="scroller">
+      <div id="content"></div>
+    </div>
+
+    <header id="reader-top" class="bar chrome">
+      <button id="back-button" class="icon" aria-label="서재로">‹</button>
+      <div class="title">
+        <div id="reader-title"></div>
+        <div id="reader-progress" class="muted small"></div>
+      </div>
+      <button id="bookmark-button" class="icon" aria-label="북마크">🔖</button>
+      <button id="bookmarks-button" class="icon" aria-label="북마크 목록">☰</button>
+    </header>
+
+    <footer id="reader-bottom" class="bar chrome">
+      <input id="seek" type="range" min="0" max="1000" value="0" aria-label="위치 이동">
+      <div class="row">
+        <button id="font-minus" class="icon" aria-label="글자 작게">가−</button>
+        <button id="font-plus" class="icon" aria-label="글자 크게">가+</button>
+        <button id="theme-button" class="icon" aria-label="테마 변경">☀</button>
+        <span id="reader-percent" class="muted"></span>
+      </div>
+    </footer>
+
+    <div id="banner" class="banner" hidden>
+      <span id="banner-text"></span>
+      <button id="banner-continue" class="primary">이어서 보기</button>
+      <button id="banner-dismiss">무시</button>
+    </div>
+
+    <div id="sheet" class="sheet" hidden>
+      <div class="sheet-head">
+        <strong>북마크</strong>
+        <button id="sheet-close" class="icon" aria-label="닫기">✕</button>
+      </div>
+      <ul id="bookmark-list"></ul>
+      <p id="bookmark-empty" class="muted small" hidden>북마크가 없습니다. 🔖 버튼으로 지금 위치를 저장하세요.</p>
+    </div>
+
+    <div id="loading" class="center loading" hidden><span class="muted">불러오는 중…</span></div>
+  </section>
+
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script src="vendor/supabase.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

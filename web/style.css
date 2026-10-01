@@ -1,0 +1,289 @@
+/* PC 앱(MainWindow.xaml.cs ApplyTheme)과 같은 색 */
+:root,
+:root[data-theme="dark"] {
+  --bg: #181818;
+  --panel: #202020;
+  --card: #292929;
+  --border: #303030;
+  --border-light: #383838;
+  --text: #eeeeee;
+  --text-2: #cccccc;
+  --muted: #999999;
+  --reader-text: #dadada;
+  --hover: #303030;
+  --accent: #e0a030;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg: #f5f5f5;
+  --panel: #ffffff;
+  --card: #f0f0f0;
+  --border: #dddddd;
+  --border-light: #cccccc;
+  --text: #222222;
+  --text-2: #444444;
+  --muted: #666666;
+  --reader-text: #303030;
+  --hover: #e5e5e5;
+  --accent: #b07a10;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+[hidden] { display: none !important; }
+
+button {
+  font: inherit;
+  color: var(--text);
+  background: var(--card);
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 14px;
+  cursor: pointer;
+}
+button:active { background: var(--hover); }
+button.primary { background: var(--accent); color: #111; font-weight: 600; }
+button.icon {
+  background: transparent;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px;
+  font-size: 18px;
+}
+
+input[type="email"], input[type="password"] {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 12px;
+  font-size: 16px; /* iOS가 16px 미만이면 확대해 버린다 */
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+}
+
+code { font-size: 0.9em; }
+
+h1 { font-size: 20px; font-weight: 600; margin: 0; }
+
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.row { display: flex; gap: 8px; align-items: center; }
+
+.view {
+  min-height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.center { display: flex; align-items: center; justify-content: center; }
+
+.panel {
+  width: min(380px, calc(100vw - 32px));
+  padding: 24px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.panel h1 { margin-bottom: 8px; }
+.panel label { display: block; margin: 16px 0 0; font-size: 13px; color: var(--muted); }
+.panel .row { margin-top: 20px; }
+.panel .row button { flex: 1; }
+
+
+/* ---------- 서재 ---------- */
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 8px 8px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.bar h1 { flex: 1; }
+.bar .actions { display: flex; }
+
+#view-library .bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding-top: calc(8px + env(safe-area-inset-top));
+  margin-top: calc(-1 * env(safe-area-inset-top));
+}
+
+.status { margin: 10px 16px 0; min-height: 1em; }
+
+.book-list {
+  list-style: none;
+  margin: 0;
+  padding: 8px 12px 24px;
+}
+.book-list li {
+  margin: 8px 0;
+  padding: 14px 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.book-list li:active { background: var(--hover); }
+.book-list .book-title { font-size: 16px; color: var(--text); overflow-wrap: anywhere; }
+.book-list .book-meta { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.book-list .meter {
+  height: 3px;
+  margin-top: 10px;
+  background: var(--border);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.book-list .meter span { display: block; height: 100%; background: var(--accent); }
+
+.empty { min-height: 60vh; text-align: center; padding: 0 24px; }
+.big { font-size: 48px; }
+
+
+/* ---------- 리더 ---------- */
+
+.reader { padding: 0; }
+
+/* p.offsetParent가 되어야 offsetTop과 scrollTop이 같은 좌표계를 쓴다 */
+#scroller {
+  position: fixed;
+  inset: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none; /* 위로 늘릴 때의 보정은 reader.js가 직접 한다 */
+  -webkit-overflow-scrolling: touch;
+}
+
+#content {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: calc(24px + env(safe-area-inset-top)) 20px calc(40vh + env(safe-area-inset-bottom));
+  color: var(--reader-text);
+  font-size: var(--reader-font-size, 18px);
+  line-height: 1.8;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+#content p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.chrome {
+  position: fixed;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+#reader-top {
+  top: 0;
+  padding-top: calc(4px + env(safe-area-inset-top));
+}
+#reader-top .title { flex: 1; min-width: 0; }
+#reader-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+#reader-bottom {
+  bottom: 0;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+}
+#reader-bottom .row { justify-content: space-between; }
+#reader-percent { min-width: 48px; text-align: right; padding-right: 8px; }
+#seek { width: 100%; accent-color: var(--accent); }
+
+.reader.immersive #reader-top { transform: translateY(-100%); opacity: 0; pointer-events: none; }
+.reader.immersive #reader-bottom { transform: translateY(100%); opacity: 0; pointer-events: none; }
+
+.banner {
+  position: fixed;
+  left: 50%;
+  top: calc(72px + env(safe-area-inset-top));
+  transform: translateX(-50%);
+  z-index: 20;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 10px 16px;
+  background: var(--card);
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.3);
+}
+.banner span { flex: 1 1 auto; font-size: 14px; }
+.banner button { padding: 8px 12px; font-size: 14px; }
+
+.sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  max-height: 70dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-top: 1px solid var(--border-light);
+  border-radius: 14px 14px 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  box-shadow: 0 -8px 32px rgb(0 0 0 / 0.35);
+}
+.sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 6px 18px; }
+.sheet ul { list-style: none; margin: 0; padding: 0 8px 12px; overflow-y: auto; }
+.sheet li { display: flex; align-items: center; border-radius: 8px; }
+.sheet li:active { background: var(--hover); }
+.sheet li .bm-title {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 10px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.sheet li .bm-pct { color: var(--muted); font-size: 12px; padding-right: 4px; }
+.sheet #bookmark-empty { padding: 0 18px 16px; }
+
+.loading { position: fixed; inset: 0; z-index: 15; background: var(--bg); }
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 40;
+  max-width: calc(100vw - 32px);
+  padding: 10px 16px;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid var(--border-light);
+  border-radius: 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chrome { transition: none; }
+}

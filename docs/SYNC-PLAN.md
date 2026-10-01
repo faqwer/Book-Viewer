@@ -1,15 +1,45 @@
 # Supabase 기반 PC ↔ 모바일 양방향 동기화 + 집중모드 위치 버그 수정
 
-> 작성일: 2026-08-14 · 상태: 계획 (미구현)
+> 작성일: 2026-08-14 · 상태: 구현 완료 (2026-10-01) — 실제 Supabase 프로젝트로 V-7 이후 검증 대기
 
 ## 진행 체크리스트
 
-- [ ] **Phase 0** — 집중모드/전체화면 진입 시 읽던 위치가 틀어지는 버그 수정 (독립 · 선행)
-- [ ] **Phase 1** — Supabase 프로젝트 · 스키마 · RLS · Storage 버킷
-- [ ] **Phase 2** — PC(WPF) 인증 + 서재 / 북마크 / 읽던 위치 동기화 + Realtime
-- [ ] **Phase 3** — 본문 txt를 Storage에 업로드
-- [ ] **Phase 4** — 모바일 웹 리더 (PWA)
-- [ ] **Phase 5** — 배포 · 문서
+- [x] **Phase 0** — 집중모드/전체화면 진입 시 읽던 위치가 틀어지는 버그 수정 (독립 · 선행)
+- [x] **Phase 1** — 스키마 · RLS · Storage 버킷 (`supabase/schema.sql`). 프로젝트 생성 · 적용은 사용자 몫
+- [x] **Phase 2** — PC(WPF) 인증 + 서재 / 북마크 / 읽던 위치 동기화
+- [x] **Phase 3** — 본문 txt를 Storage에 업로드
+- [x] **Phase 4** — 모바일 웹 리더 (PWA)
+- [x] **Phase 5** — 배포 워크플로(`.github/workflows/pages.yml`) · README 14장
+
+## 구현하며 계획에서 바꾼 것
+
+> 구현 메모: **Phase 0은 토글 세 곳을 감싸지 않고 `NovelText.SizeChanged` 한 곳에서 복원한다.**
+> 타이틀바 더블클릭 최대화는 `WindowChrome`이 직접 처리해 `ToggleMaximize()`를 거치지 않으므로
+> 토글을 감싸는 방식으로는 빠진다. WPF 레이아웃 패스는 `SizeChanged`를 `LayoutUpdated`(→ `ScrollChanged`)보다
+> 먼저 발생시키므로, 여기서 `RestoreBookPosition()`을 부르면 플래그가 먼저 서서 틀어진 위치의 저장이 막힌다.
+> 창 드래그 리사이즈까지 함께 덮인다. 그래서 0-1의 우선순위 파라미터도 필요 없어졌다.
+
+> 구현 메모: **PC는 Supabase NuGet 대신 `HttpClient`로 REST를 직접 호출한다** (`Services/SupabaseService.cs`).
+> Auth · PostgREST · Storage는 평범한 REST이고 쓰는 기능이 몇 개 안 된다. DPAPI(`ProtectedData`)도
+> WindowsDesktop 런타임에 이미 들어 있어 **NuGet 패키지는 0개 그대로**다.
+
+> 구현 메모: **PC는 Realtime 구독 대신 "창 활성화 시 + 활성 상태에서 30초마다" pull한다.**
+> 폰으로 읽다가 PC 앞에 앉아 창을 누르는 순간이 실제 시나리오라 이걸로 충분하고,
+> Phoenix WebSocket 프로토콜을 직접 구현하는 위험을 피했다. 모바일 웹은 `supabase-js` Realtime을 그대로 쓴다.
+
+> 구현 메모: **`progress.updated_at`은 클라이언트가 정하고, 저장은 `save_progress` RPC로만 한다.**
+> 이 함수는 더 새로운 값일 때만 덮어쓴다 — 오프라인이던 기기가 나중에 옛 위치를 올려도 최신을 덮지 못한다.
+> 시각은 밀리초로 잘라 저장해 왕복 후에도 값이 같도록 했다 (자기 push의 메아리 판별).
+
+> 구현 메모: **북마크 tombstone은 클라우드에만 남는다.** 로컬은 `Deleted` 표시로 push까지만 들고 있다가
+> 올라가면 지운다. pull 때 "로컬에 없고 원격은 삭제됨"은 이미 반영된 삭제로 보고 되살리지 않는다.
+
+> 구현 메모: **다른 PC에서 올린 책은 `%APPDATA%\Book-Viewer\cloud\{id}.txt`로 받아 서재에 ☁로 표시한다.**
+> 새 PC에서도 로그인만 하면 서재가 통째로 돌아온다 (V-8).
+
+> 구현 메모: **웹의 위치는 문단 시작이 아니라 "문단 안 높이 비율"까지 환산한다.**
+> PC 위치는 줄 단위라 긴 문단 중간을 가리킬 수 있다. 문단 시작으로 반올림하면 PC → 폰 → PC 왕복마다
+> 위치가 문단 머리로 끌려 올라간다. 헤드리스 Edge에서 243만 자 테스트로 점프 → 재측정 오차 1글자 이내 확인.
 
 ---
 
