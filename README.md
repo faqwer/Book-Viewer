@@ -259,7 +259,7 @@ dotnet run
 ### 설치 파일 만들기 (권장)
 
 ```powershell
-pwsh installeruild.ps1
+pwsh installer\build.ps1
 ```
 
 `installer\Output\BookViewer-Setup-<버전>.exe`가 만들어집니다.
