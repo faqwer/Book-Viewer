@@ -256,7 +256,22 @@ git push
 dotnet run
 ```
 
-### 배포용 EXE 생성
+### 설치 파일 만들기 (권장)
+
+```powershell
+pwsh installeruild.ps1
+```
+
+`installer\Output\BookViewer-Setup-<버전>.exe`가 만들어집니다.
+
+- .NET 런타임을 포함하므로 받는 PC에 .NET이 없어도 됩니다.
+- 관리자 권한 없이 `%LOCALAPPDATA%\Programs\Book Viewer`에 설치되고, 시작 메뉴 · (선택) 바탕화면 바로가기 · 제거 항목이 생깁니다.
+- 앱이 실행 중이면 닫고 설치합니다 (닫힐 때 읽던 위치를 저장하므로 안전).
+- 제거해도 서재 · 설정 · 로그인 세션(`%APPDATA%\Book-Viewer`)은 남습니다.
+- 버전은 `Book-Viewer.csproj`의 `<Version>`을 따릅니다. 새로 배포할 때마다 올리세요.
+- 필요한 도구: Inno Setup 6 (`winget install JRSoftware.InnoSetup --scope user`)
+
+### 배포용 EXE 하나만 생성 (설치 없이)
 
 ```bash
 dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
