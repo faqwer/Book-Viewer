@@ -736,10 +736,29 @@
                                FontSize="20"
                                FontWeight="SemiBold"/>
 
-                    <TextBlock Text="내 서재"
-                               Foreground="{DynamicResource ThemeTextMutedBrush}"
-                               FontSize="12"
-                               Margin="0,3,0,0"/>
+                    <!-- 내 서재 | 도서관 -->
+                    <StackPanel Orientation="Horizontal"
+                                Margin="0,3,0,0">
+
+                        <TextBlock x:Name="ShelfTab"
+                                   Text="내 서재"
+                                   FontSize="12"
+                                   Cursor="Hand"
+                                   Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                   MouseLeftButtonUp="ShelfTab_Click"/>
+
+                        <TextBlock Text="  ·  "
+                                   FontSize="12"
+                                   Foreground="{DynamicResource ThemeTextMutedBrush}"/>
+
+                        <TextBlock x:Name="CatalogTab"
+                                   Text="도서관"
+                                   FontSize="12"
+                                   Cursor="Hand"
+                                   Foreground="{DynamicResource ThemeTextMutedBrush}"
+                                   MouseLeftButtonUp="CatalogTab_Click"/>
+
+                    </StackPanel>
 
                 </StackPanel>
 
@@ -798,6 +817,41 @@
                                 IsTabStop="False"/>
 
                 </StackPanel>
+
+                </ScrollViewer>
+
+
+                <!-- 도서관 — 다른 사람이 공개한 책을 내 서재로 가져온다 -->
+
+                <ScrollViewer Grid.Row="1"
+                        x:Name="CatalogScrollViewer"
+                        Visibility="Collapsed"
+                        VerticalScrollBarVisibility="Hidden"
+                        HorizontalScrollBarVisibility="Disabled"
+                        CanContentScroll="False"
+                        PanningMode="VerticalOnly"
+                        Focusable="False">
+
+                    <StackPanel>
+
+                        <TextBlock x:Name="CatalogMessage"
+                                   Foreground="{DynamicResource ThemeTextMutedBrush}"
+                                   FontSize="12"
+                                   TextWrapping="Wrap"
+                                   Margin="20,15,20,8"/>
+
+                        <ListBox x:Name="CatalogList"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 PreviewMouseWheel="LibraryList_MouseWheel"
+                                 ItemContainerStyle="{StaticResource BookItemStyle}"
+                                 ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ScrollViewer.CanContentScroll="False"
+                                 ScrollViewer.PanningMode="None"
+                                 IsTabStop="False"/>
+
+                    </StackPanel>
 
                 </ScrollViewer>
 
@@ -1236,6 +1290,28 @@
                                             Click="SignOut_Click"/>
 
                                 </Grid>
+
+
+                                <!-- 가입 승인 — 마스터 계정에만 보인다 -->
+
+                                <StackPanel x:Name="MembersPanel"
+                                            Visibility="Collapsed"
+                                            Margin="0,18,0,0">
+
+                                    <TextBlock Text="가입 승인"
+                                               Foreground="{DynamicResource ThemeTextTertiaryBrush}"
+                                               FontSize="12"/>
+
+                                    <TextBlock x:Name="MembersMessage"
+                                               Foreground="{DynamicResource ThemeTextMutedBrush}"
+                                               FontSize="12"
+                                               TextWrapping="Wrap"
+                                               Margin="0,6,0,0"/>
+
+                                    <StackPanel x:Name="MembersList"
+                                                Margin="0,6,0,0"/>
+
+                                </StackPanel>
 
                             </StackPanel>
 

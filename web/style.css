@@ -164,6 +164,55 @@ h1 { font-size: 20px; font-weight: 600; margin: 0; }
 }
 .book-list .meter span { display: block; height: 100%; background: var(--accent); }
 
+/* 내 서재 | 도서관 */
+.tabs { flex: 1; display: flex; gap: 4px; }
+.tab {
+  background: transparent;
+  padding: 8px 10px;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.tab[aria-selected="true"] { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); border-radius: 0; }
+
+/* 공개 토글 (내 책) · 가져오기 */
+.book-list .book-action {
+  min-width: 36px;
+  min-height: 36px;
+  margin: -8px 0;
+  font-size: 15px;
+  color: var(--muted);
+}
+.book-list .book-action[aria-pressed="true"] { color: var(--accent); background: transparent; }
+.book-list .book-get {
+  margin: -6px -6px -6px 0;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--accent);
+  background: var(--card);
+}
+.book-list .book-get[disabled] { color: var(--muted); background: transparent; }
+
+.badge {
+  display: inline-block;
+  min-width: 16px;
+  margin-left: 2px;
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 16px;
+  border-radius: 8px;
+  color: #111;
+  background: var(--accent);
+  vertical-align: top;
+}
+
+.members-status { margin: 0 18px 8px; }
+.sheet li.member { padding: 8px 10px; gap: 8px; }
+.sheet li.member:active { background: none; }
+.sheet li.member .who { flex: 1; min-width: 0; }
+.sheet li.member .who div:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet li.member button { padding: 6px 12px; font-size: 14px; }
+
 .empty { min-height: 60vh; text-align: center; padding: 0 24px; }
 .big { font-size: 48px; }
 

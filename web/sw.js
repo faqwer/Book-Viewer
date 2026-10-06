@@ -3,7 +3,7 @@
 //
 // 셸 파일을 고치면 VERSION을 올린다. 그래야 폰이 새 파일을 받는다.
 
-const VERSION = "bv-shell-v7";
+const VERSION = "bv-shell-v8";
 
 const SHELL = [
   "./",

@@ -144,6 +144,9 @@ public partial class MainWindow : Window
         _sync.LibraryChanged +=
             Sync_LibraryChanged;
 
+        _sync.CatalogChanged +=
+            BuildCatalogList;
+
         _sync.RemoteProgressArrived +=
             Sync_RemoteProgressArrived;
 
@@ -538,17 +541,24 @@ public partial class MainWindow : Window
             // 네트워크 경로 등에서 실패하면 "없음"으로 표시
         }
 
+        string title =
+            book.IsPublic
+                ? $"{book.Title}  🌐"
+                : book.Title;
+
         var item = new ListBoxItem
         {
             Content = !fileExists
-                ? $"⚠ {book.Title} (파일 없음)"
+                ? $"⚠ {title} (파일 없음)"
                 : BookContentService.IsCloudCopy(book.FilePath)
-                    ? $"☁ {book.Title}"
-                    : book.Title,
+                    ? $"☁ {title}"
+                    : title,
 
             Tag = book,
 
-            ToolTip = book.FilePath
+            ToolTip = book.IsPublic
+                ? $"{book.FilePath}\n도서관에 공개됨"
+                : book.FilePath
         };
 
         if (!fileExists)
@@ -559,10 +569,55 @@ public partial class MainWindow : Window
         var contextMenu =
             new ContextMenu();
 
+        FillBookMenu(
+            contextMenu,
+            book);
+
+        // 로그인 · 공개 상태가 목록을 그린 뒤에 바뀌어도 맞는 메뉴가 나오게 열 때마다 다시 채운다
+        contextMenu.Opened +=
+            (_, _) => FillBookMenu(contextMenu, book);
+
+        item.ContextMenu =
+            contextMenu;
+
+        BookList.Items.Add(item);
+    }
+
+
+    private void FillBookMenu(
+        ContextMenu contextMenu,
+        Book book)
+    {
+        contextMenu.Items.Clear();
+
+        // 도서관 공개는 내가 올린 책만. 아직 클라우드에 연결되지 않은 책은 동기화 뒤에
+        if (_sync.IsSignedIn &&
+            _sync.State != SyncState.PendingApproval &&
+            _sync.IsMine(book))
+        {
+            var publishMenuItem =
+                new MenuItem
+                {
+                    Header = book.IsPublic
+                        ? "도서관에서 삭제"
+                        : string.IsNullOrEmpty(book.RemoteId)
+                            ? "도서관에 공개 (동기화 후 가능)"
+                            : "도서관에 공개",
+
+                    IsEnabled = !string.IsNullOrEmpty(book.RemoteId)
+                };
+
+            publishMenuItem.Click +=
+                PublishBook_Click;
+
+            contextMenu.Items.Add(
+                publishMenuItem);
+        }
+
         var removeMenuItem =
             new MenuItem
             {
-                Header = "서재에서 제거"
+                Header = "서재에서 빼기"
             };
 
         removeMenuItem.Click +=
@@ -570,11 +625,6 @@ public partial class MainWindow : Window
 
         contextMenu.Items.Add(
             removeMenuItem);
-
-        item.ContextMenu =
-            contextMenu;
-
-        BookList.Items.Add(item);
     }
 
 
@@ -1459,11 +1509,17 @@ public partial class MainWindow : Window
         }
 
         // 북마크 삭제와 달리 확인을 받는다.
-        // 책 제거는 그 책의 북마크 전부 + 읽던 위치를 함께 버린다.
+        // 로그인 전이면 그 책의 북마크 전부 + 읽던 위치를 함께 버린다.
+        string detail =
+            _sync.IsSignedIn && !string.IsNullOrEmpty(book.RemoteId)
+                ? "내 모든 기기의 서재에서 빠집니다.\n" +
+                  "도서관과 다른 사람의 서재에는 영향이 없습니다.\n"
+                : "이 책의 북마크와 읽던 위치가 함께 삭제됩니다.\n";
+
         MessageBoxResult result =
             MessageBox.Show(
-                $"'{book.Title}'을(를) 서재에서 제거할까요?\n\n" +
-                "이 책의 북마크와 읽던 위치가 함께 삭제됩니다.\n" +
+                $"'{book.Title}'을(를) 서재에서 뺄까요?\n\n" +
+                detail +
                 "원본 파일은 삭제되지 않습니다.",
                 "BOOK VIEWER",
                 MessageBoxButton.OKCancel,
@@ -2087,6 +2143,8 @@ public partial class MainWindow : Window
         {
             LibraryPanel.Visibility =
                 Visibility.Collapsed;
+
+            _ = RefreshMembersAsync();
         }
 
         NovelText.Focus();
@@ -2821,15 +2879,20 @@ public partial class MainWindow : Window
 
     private void LibraryList_MouseWheel(object sender, MouseWheelEventArgs e)
     {
+        ScrollViewer viewer =
+            ReferenceEquals(sender, CatalogList)
+                ? CatalogScrollViewer
+                : LibraryScrollViewer;
+
         if (e.Delta > 0)
         {
-            LibraryScrollViewer.LineUp();
-            LibraryScrollViewer.LineUp();
+            viewer.LineUp();
+            viewer.LineUp();
         }
         else if (e.Delta < 0)
         {
-            LibraryScrollViewer.LineDown();
-            LibraryScrollViewer.LineDown();
+            viewer.LineDown();
+            viewer.LineDown();
         }
 
         e.Handled = true;
@@ -2952,6 +3015,8 @@ public partial class MainWindow : Window
         SelectCurrentBookInList();
 
         RefreshBookmarkList();
+
+        BuildCatalogList();
     }
 
 
@@ -3072,7 +3137,24 @@ public partial class MainWindow : Window
         bool signedIn =
             state is SyncState.Syncing
                   or SyncState.Synced
-                  or SyncState.Offline;
+                  or SyncState.Offline
+                  or SyncState.PendingApproval;
+
+        bool wasMaster =
+            MembersPanel.Visibility == Visibility.Visible;
+
+        MembersPanel.Visibility =
+            signedIn && _sync.IsMaster
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+
+        if (!wasMaster &&
+            MembersPanel.Visibility == Visibility.Visible)
+        {
+            _ = RefreshMembersAsync();
+        }
+
+        BuildCatalogList();
 
         AccountNotConfiguredText.Visibility =
             state == SyncState.NotConfigured
@@ -3209,6 +3291,417 @@ public partial class MainWindow : Window
         RoutedEventArgs e)
     {
         _ = _sync.SyncAsync();
+    }
+
+
+    // =========================================================
+    // 도서관 · 가입 승인
+    // =========================================================
+
+    private bool _showingCatalog;
+
+
+    private void ShelfTab_Click(
+        object sender,
+        MouseButtonEventArgs e)
+    {
+        ShowCatalog(false);
+    }
+
+
+    private void CatalogTab_Click(
+        object sender,
+        MouseButtonEventArgs e)
+    {
+        ShowCatalog(true);
+
+        // 열 때 최신 목록을 받아 온다
+        if (_sync.IsSignedIn)
+        {
+            _ = _sync.SyncAsync();
+        }
+    }
+
+
+    private void ShowCatalog(bool show)
+    {
+        _showingCatalog = show;
+
+        LibraryScrollViewer.Visibility =
+            show ? Visibility.Collapsed : Visibility.Visible;
+
+        CatalogScrollViewer.Visibility =
+            show ? Visibility.Visible : Visibility.Collapsed;
+
+        ShelfTab.SetResourceReference(
+            TextBlock.ForegroundProperty,
+            show ? "ThemeTextMutedBrush" : "ThemeTextPrimaryBrush");
+
+        CatalogTab.SetResourceReference(
+            TextBlock.ForegroundProperty,
+            show ? "ThemeTextPrimaryBrush" : "ThemeTextMutedBrush");
+
+        if (show)
+        {
+            BuildCatalogList();
+        }
+    }
+
+
+    private void BuildCatalogList()
+    {
+        if (!_showingCatalog)
+            return;
+
+        CatalogList.Items.Clear();
+
+        if (!_sync.IsSignedIn)
+        {
+            CatalogMessage.Text =
+                "로그인하면 다른 사람이 공개한 책을 볼 수 있습니다. (⚙ 설정 → 계정 · 동기화)";
+            return;
+        }
+
+        if (_sync.State == SyncState.PendingApproval)
+        {
+            CatalogMessage.Text =
+                _sync.StatusMessage;
+            return;
+        }
+
+        IReadOnlyList<BookRow> catalog =
+            _sync.Catalog;
+
+        CatalogMessage.Text =
+            catalog.Count == 0
+                ? "아직 도서관에 공개된 책이 없습니다.\n" +
+                  "내 서재의 책을 오른쪽 클릭 → '도서관에 공개'로 올릴 수 있습니다."
+                : "책을 눌러 내 서재로 가져오세요.";
+
+        foreach (BookRow row in catalog)
+        {
+            Book? owned =
+                _books.FirstOrDefault(x => x.RemoteId == row.Id);
+
+            string owner =
+                _sync.OwnerName(row.UserId);
+
+            var title = new TextBlock
+            {
+                Text = owned != null ? $"✓ {row.Title}" : row.Title,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+
+            var meta = new TextBlock
+            {
+                Text = owned != null
+                    ? "내 서재에 있음"
+                    : string.IsNullOrEmpty(owner)
+                        ? "가져오기"
+                        : $"{owner} · 가져오기",
+                FontSize = 11,
+                Margin = new Thickness(0, 2, 0, 0)
+            };
+
+            meta.SetResourceReference(
+                TextBlock.ForegroundProperty,
+                "ThemeTextMutedBrush");
+
+            var panel = new StackPanel();
+            panel.Children.Add(title);
+            panel.Children.Add(meta);
+
+            var item = new ListBoxItem
+            {
+                Content = panel,
+                Tag = row,
+                ToolTip = string.IsNullOrEmpty(owner)
+                    ? row.Title
+                    : $"{row.Title}\n올린 사람: {owner}"
+            };
+
+            item.PreviewMouseLeftButtonUp +=
+                CatalogItem_Click;
+
+            if (row.UserId == _sync.UserId)
+            {
+                var unpublish = new MenuItem
+                {
+                    Header = "도서관에서 삭제"
+                };
+
+                unpublish.Click += async (_, _) =>
+                    await RunCatalogActionAsync(
+                        () => ConfirmUnpublishAsync(row.Id, row.Title));
+
+                item.ContextMenu = new ContextMenu();
+                item.ContextMenu.Items.Add(unpublish);
+            }
+
+            CatalogList.Items.Add(item);
+        }
+    }
+
+
+    private async void CatalogItem_Click(
+        object sender,
+        MouseButtonEventArgs e)
+    {
+        if (sender is not ListBoxItem { Tag: BookRow row })
+            return;
+
+        Book? owned =
+            _books.FirstOrDefault(x => x.RemoteId == row.Id);
+
+        // 이미 내 서재에 있으면 그 책을 연다
+        if (owned != null)
+        {
+            ShowCatalog(false);
+
+            OpenExistingBook(owned);
+
+            SelectCurrentBookInList();
+            return;
+        }
+
+        await RunCatalogActionAsync(async () =>
+        {
+            CatalogMessage.Text =
+                $"'{row.Title}' 가져오는 중…";
+
+            await _sync.AddFromCatalogAsync(row.Id);
+
+            BuildCatalogList();
+
+            CatalogMessage.Text =
+                _books.Any(x => x.RemoteId == row.Id)
+                    ? $"'{row.Title}'을(를) 내 서재로 가져왔습니다."
+                    : $"'{row.Title}'을(를) 서재에 넣었습니다. 본문은 연결되면 받아 옵니다.";
+        });
+    }
+
+
+    private async void PublishBook_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { Parent: ContextMenu { PlacementTarget: ListBoxItem { Tag: Book book } } } ||
+            string.IsNullOrEmpty(book.RemoteId))
+        {
+            return;
+        }
+
+        if (book.IsPublic)
+        {
+            await RunCatalogActionAsync(
+                () => ConfirmUnpublishAsync(book.RemoteId, book.Title));
+            return;
+        }
+
+        await RunCatalogActionAsync(
+            () => _sync.SetPublicAsync(book.RemoteId, true));
+    }
+
+
+    private async Task ConfirmUnpublishAsync(
+        string bookId,
+        string title)
+    {
+        MessageBoxResult result =
+            MessageBox.Show(
+                $"'{title}'을(를) 도서관에서 삭제할까요?\n\n" +
+                "더 이상 다른 사람이 가져갈 수 없습니다.\n" +
+                "이미 자기 서재로 가져간 사람은 계속 읽을 수 있고, 내 서재에도 그대로 남습니다.",
+                "BOOK VIEWER",
+                MessageBoxButton.OKCancel,
+                MessageBoxImage.Question);
+
+        if (result != MessageBoxResult.OK)
+            return;
+
+        await _sync.SetPublicAsync(bookId, false);
+    }
+
+
+    private async Task RunCatalogActionAsync(Func<Task> action)
+    {
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                $"도서관 작업을 하지 못했습니다.\n\n{SyncService.Describe(ex)}",
+                "BOOK VIEWER",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+    }
+
+
+    // 마스터 계정에서만 — 가입자 목록과 승인 / 거절
+    private async Task RefreshMembersAsync()
+    {
+        if (!_sync.IsMaster ||
+            SettingsPanel.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        List<MemberRow> members;
+
+        try
+        {
+            members = await _sync.GetMembersAsync();
+        }
+        catch (Exception ex)
+        {
+            MembersMessage.Text = SyncService.Describe(ex);
+            return;
+        }
+
+        MembersList.Children.Clear();
+
+        int pending =
+            members.Count(x => x.Status == "pending");
+
+        MembersMessage.Text =
+            members.Count == 0
+                ? "아직 다른 가입자가 없습니다."
+                : pending > 0
+                    ? $"승인을 기다리는 가입자 {pending}명"
+                    : "승인을 기다리는 가입자가 없습니다.";
+
+        foreach (MemberRow member in members)
+        {
+            MembersList.Children.Add(
+                BuildMemberRow(member));
+        }
+    }
+
+
+    private UIElement BuildMemberRow(MemberRow member)
+    {
+        var grid = new Grid
+        {
+            Margin = new Thickness(0, 4, 0, 4)
+        };
+
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var info = new StackPanel();
+
+        var email = new TextBlock
+        {
+            Text = member.Email,
+            FontSize = 12,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+
+        email.SetResourceReference(
+            TextBlock.ForegroundProperty,
+            "ThemeTextPrimaryBrush");
+
+        var status = new TextBlock
+        {
+            Text = member.Status switch
+            {
+                "approved" => "승인됨",
+                "rejected" => "거절됨",
+                _ => "승인 대기"
+            },
+            FontSize = 11
+        };
+
+        status.SetResourceReference(
+            TextBlock.ForegroundProperty,
+            member.Status == "pending"
+                ? "ThemeTextPrimaryBrush"
+                : "ThemeTextMutedBrush");
+
+        info.Children.Add(email);
+        info.Children.Add(status);
+
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        if (member.Status != "approved")
+        {
+            buttons.Children.Add(
+                MemberButton("승인", member, "approved"));
+        }
+
+        if (member.Status != "rejected")
+        {
+            buttons.Children.Add(
+                MemberButton(
+                    member.Status == "approved" ? "해제" : "거절",
+                    member,
+                    "rejected"));
+        }
+
+        Grid.SetColumn(buttons, 1);
+
+        grid.Children.Add(info);
+        grid.Children.Add(buttons);
+
+        return grid;
+    }
+
+
+    private Button MemberButton(
+        string text,
+        MemberRow member,
+        string status)
+    {
+        var button = new Button
+        {
+            Content = text,
+            Padding = new Thickness(10, 4, 10, 4),
+            Margin = new Thickness(6, 0, 0, 0),
+            BorderThickness = new Thickness(0)
+        };
+
+        button.SetResourceReference(
+            BackgroundProperty,
+            "ThemeButtonHoverBrush");
+
+        button.SetResourceReference(
+            ForegroundProperty,
+            "ThemeTextPrimaryBrush");
+
+        button.Click += async (_, _) =>
+        {
+            if (status == "rejected" &&
+                member.Status == "approved" &&
+                MessageBox.Show(
+                    $"{member.Email}의 승인을 해제할까요?\n\n서재와 도서관에 더 이상 들어올 수 없게 됩니다.",
+                    "BOOK VIEWER",
+                    MessageBoxButton.OKCancel,
+                    MessageBoxImage.Question) != MessageBoxResult.OK)
+            {
+                return;
+            }
+
+            try
+            {
+                await _sync.SetMemberStatusAsync(member.UserId, status);
+            }
+            catch (Exception ex)
+            {
+                MembersMessage.Text = SyncService.Describe(ex);
+                return;
+            }
+
+            await RefreshMembersAsync();
+        };
+
+        return button;
     }
 
 

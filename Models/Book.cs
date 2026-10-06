@@ -42,4 +42,13 @@ public class Book
 
     // 클라우드에 올린 PositionUpdatedAt. 다르면 push 대상
     public DateTime PositionPushedAt { get; set; }
+
+
+    // 도서관 (supabase/schema.sql)
+
+    // 이 책을 올린 계정 (books.user_id). 본문을 다시 올리고 공개 여부를 바꾸는 것은 올린 사람만
+    public string OwnerId { get; set; } = "";
+
+    // 도서관에 공개됨
+    public bool IsPublic { get; set; }
 }

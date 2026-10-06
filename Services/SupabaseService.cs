@@ -342,9 +342,44 @@ public sealed class SupabaseService
     }
 
 
+    // 값을 돌려주는 함수. text를 돌려주면 "..." 또는 null이 온다
+    public async Task<T?> RpcAsync<T>(
+        string function,
+        object args)
+    {
+        using HttpResponseMessage response =
+            await SendAsync(() =>
+                new HttpRequestMessage(
+                    HttpMethod.Post,
+                    $"rest/v1/rpc/{function}")
+                {
+                    Content = JsonContent(args)
+                });
+
+        string json =
+            await response.Content.ReadAsStringAsync();
+
+        return string.IsNullOrWhiteSpace(json)
+            ? default
+            : JsonSerializer.Deserialize<T>(json, Json);
+    }
+
+
     // =========================================================
     // STORAGE
     // =========================================================
+
+    public async Task DeleteObjectAsync(
+        string path)
+    {
+        using HttpResponseMessage _ =
+            await SendAsync(() =>
+                new HttpRequestMessage(
+                    HttpMethod.Delete,
+                    $"storage/v1/object/{SupabaseConfig.ContentBucket}/{path}"));
+    }
+
+
 
     public async Task UploadAsync(
         string path,

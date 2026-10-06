@@ -24,22 +24,77 @@ function check({ data, error }) {
 
 
 // =========================================================
-// LIBRARY
+// MEMBERSHIP — 마스터 계정이 승인해야 서재와 도서관이 열린다
+// =========================================================
+
+export async function fetchMembership() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return null;
+
+  const rows = await sb.from("members")
+    .select("user_id,email,status,is_master")
+    .eq("user_id", session.user.id)
+    .then(check);
+
+  const me = rows[0] || { status: "pending", is_master: false };
+  return { userId: session.user.id, status: me.status, isMaster: me.status === "approved" && me.is_master };
+}
+
+
+// 마스터만 — 마스터 자신을 뺀 가입자 전부
+export async function fetchMembers() {
+  return sb.from("members")
+    .select("user_id,email,status,created_at")
+    .eq("is_master", false)
+    .order("created_at", { ascending: false })
+    .then(check);
+}
+
+
+export async function setMemberStatus(userId, status) {
+  check(await sb.rpc("set_member_status", { p_user_id: userId, p_status: status }));
+}
+
+
+// =========================================================
+// LIBRARY — 내 서재(shelf) + 도서관(공개된 책)
 // =========================================================
 
 export async function fetchLibrary() {
-  const [books, progress] = await Promise.all([
+  const { data: { session } } = await sb.auth.getSession();
+  const userId = session?.user.id;
+
+  const [visible, shelf, progress, members] = await Promise.all([
+    // 내가 볼 수 있는 책 전부 — 내가 올린 것 · 도서관 · 내 서재
     sb.from("books")
-      .select("id,title,text_length,storage_path,uploaded_hash")
+      .select("id,user_id,is_public,title,text_length,storage_path,uploaded_hash")
       .is("deleted_at", null)
       .not("storage_path", "is", null)
+      .then(check),
+    sb.from("shelf")
+      .select("book_id")
+      .is("removed_at", null)
       .then(check),
     sb.from("progress")
       .select("book_id,position,text_length,device,updated_at")
       .then(check),
+    sb.from("members")
+      .select("user_id,email")
+      .then(check),
   ]);
 
-  const library = { books, progress, fetchedAt: Date.now() };
+  const mine = new Set(shelf.map(x => x.book_id));
+  const emails = Object.fromEntries(members.map(m => [m.user_id, m.email]));
+  const owner = id => id === userId ? "나" : (emails[id] || "").split("@")[0];
+
+  const books = visible.filter(b => mine.has(b.id))
+    .map(b => ({ ...b, mine: b.user_id === userId }));
+
+  const catalog = visible.filter(b => b.is_public)
+    .map(b => ({ ...b, mine: b.user_id === userId, inShelf: mine.has(b.id), owner: owner(b.user_id) }))
+    .sort((a, b) => a.title.localeCompare(b.title, "ko"));
+
+  const library = { books, catalog, progress, fetchedAt: Date.now() };
 
   // 지하철에서도 서재 목록은 보이도록
   try { localStorage.setItem("bv:library", JSON.stringify(library)); } catch {}
@@ -49,7 +104,12 @@ export async function fetchLibrary() {
 
 
 export function cachedLibrary() {
-  try { return JSON.parse(localStorage.getItem("bv:library")) || null; } catch { return null; }
+  try {
+    const library = JSON.parse(localStorage.getItem("bv:library"));
+    return library ? { catalog: [], ...library } : null;
+  } catch {
+    return null;
+  }
 }
 
 
@@ -133,6 +193,10 @@ async function sha256Hex(bytes) {
 export class DuplicateBookError extends Error {}
 
 
+// 도서관에 이미 있는 책이었다 — 새로 올리지 않고 내 서재로 가져왔다
+export class AddedFromCatalogError extends Error {}
+
+
 export async function uploadBook(file) {
   const text = stripBom(decodeText(await file.arrayBuffer()));
   const bytes = new TextEncoder().encode(text);
@@ -143,18 +207,34 @@ export async function uploadBook(file) {
   const userId = session.user.id;
 
   // 같은 내용의 책이 이미 있으면 새로 만들지 않는다.
-  // 본문 업로드가 중간에 실패해 행만 남은 경우는 그 행을 이어서 쓴다.
+  // 내가 볼 수 있는 책(내가 올린 것 · 도서관 · 내 서재)만 보인다.
   const existing = await sb.from("books")
-    .select("id,storage_path")
+    .select("id,user_id,storage_path")
     .eq("content_hash", hash)
     .is("deleted_at", null)
     .then(check);
 
-  if (existing[0]?.storage_path) throw new DuplicateBookError(title);
+  const shelf = existing.length
+    ? await sb.from("shelf").select("book_id").is("removed_at", null)
+        .in("book_id", existing.map(x => x.id)).then(check)
+    : [];
 
-  const id = existing[0]?.id ?? crypto.randomUUID();
+  if (shelf.length && existing.find(x => x.id === shelf[0].book_id)?.storage_path) {
+    throw new DuplicateBookError(title);
+  }
 
-  if (!existing[0]) {
+  // 내가 올렸다가 서재에서 뺀 책이거나 도서관에 있는 책 → 그 책을 내 서재로
+  const uploaded = existing.find(x => x.storage_path);
+  if (uploaded) {
+    check(await sb.rpc("add_to_shelf", { p_book_id: uploaded.id }));
+    throw new AddedFromCatalogError(title);
+  }
+
+  // 본문 업로드가 중간에 실패해 행만 남은 내 책은 그 행을 이어서 쓴다
+  const partial = existing.find(x => x.user_id === userId);
+  const id = partial?.id ?? crypto.randomUUID();
+
+  if (!partial) {
     check(await sb.from("books").insert({
       id,
       title,
@@ -189,15 +269,28 @@ export async function uploadBook(file) {
 }
 
 
-// 서재에서 제거 — 행은 지우지 않고 deleted_at tombstone만 남긴다 (PC도 다음 동기화 때 뺀다).
-// 본문 파일은 다시 쓰일 일이 없으므로 지워 Storage 용량을 돌려받는다.
-export async function removeBook(book) {
-  const now = new Date().toISOString();
-  check(await sb.from("books").update({ deleted_at: now, updated_at: now }).eq("id", book.id));
+// 아무도 갖고 있지 않게 되어 서버가 지운 책의 본문. 실패해도 목록에는 영향이 없다
+async function removeOrphan(path) {
+  if (path) await sb.storage.from(BUCKET).remove([path]).catch(() => {});
+}
 
-  if (book.storage_path) {
-    await sb.storage.from(BUCKET).remove([book.storage_path]).catch(() => {});
-  }
+
+// 도서관에서 내 서재로
+export async function addToShelf(bookId) {
+  check(await sb.rpc("add_to_shelf", { p_book_id: bookId }));
+}
+
+
+// 도서관에 공개 / 도서관에서 삭제 — 올린 사람만. 내려도 이미 가져간 사람의 서재에는 남는다
+export async function setPublic(bookId, isPublic) {
+  await removeOrphan(check(await sb.rpc("set_book_public", { p_book_id: bookId, p_public: isPublic })));
+}
+
+
+// 내 서재에서 뺀다 — 도서관과 다른 사람의 서재는 그대로 (PC도 다음 동기화 때 뺀다).
+// 아무도 갖고 있지 않게 되면 서버가 책을 지우고 본문 경로를 돌려준다.
+export async function removeBook(book) {
+  await removeOrphan(check(await sb.rpc("remove_from_shelf", { p_book_id: book.id })));
 
   try {
     const cache = await caches.open(CONTENT_CACHE);
@@ -346,7 +439,7 @@ export async function deleteBookmark(id) {
 // REALTIME
 // =========================================================
 
-export function subscribe({ onProgress, onBookmarks, onBooks }) {
+export function subscribe({ onProgress, onBookmarks, onBooks, onMembers }) {
   const channel = sb.channel("book-viewer-sync")
     .on("postgres_changes", { event: "*", schema: "public", table: "progress" },
         payload => payload.new && onProgress(payload.new))
@@ -354,6 +447,10 @@ export function subscribe({ onProgress, onBookmarks, onBooks }) {
         payload => onBookmarks(payload.new || payload.old))
     .on("postgres_changes", { event: "*", schema: "public", table: "books" },
         () => onBooks())
+    .on("postgres_changes", { event: "*", schema: "public", table: "shelf" },
+        () => onBooks())
+    .on("postgres_changes", { event: "*", schema: "public", table: "members" },
+        () => onMembers())
     .subscribe();
 
   return () => sb.removeChannel(channel);

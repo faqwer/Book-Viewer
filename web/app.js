@@ -10,7 +10,8 @@ import {
   fetchLibrary, cachedLibrary, fetchProgress, loadContent,
   getLocalProgress, setLocalProgress, acceptRemoteProgress, isRemoteNewer, flushProgress,
   fetchBookmarks, addBookmark, deleteBookmark, subscribe,
-  uploadBook, DuplicateBookError, removeBook,
+  uploadBook, DuplicateBookError, AddedFromCatalogError, removeBook,
+  fetchMembership, fetchMembers, setMemberStatus, addToShelf, setPublic,
 } from "./sync.js";
 import { Reader, clearSearchMark } from "./reader.js";
 import { PagedReader } from "./pager.js";
@@ -18,7 +19,9 @@ import { PagedReader } from "./pager.js";
 const $ = id => document.getElementById(id);
 
 const state = {
-  library: null,        // { books, progress }
+  library: null,        // { books, catalog, progress }
+  member: null,         // { userId, status, isMaster }
+  tab: "shelf",         // 서재 화면의 탭 — "shelf"(내 서재) | "catalog"(도서관)
   book: null,           // 열려 있는 책 (books 행)
   reader: null,
   scrolledSinceOpen: false,
@@ -34,7 +37,7 @@ const state = {
 // =========================================================
 
 function show(view) {
-  for (const id of ["view-setup", "view-login", "view-library", "view-reader"]) {
+  for (const id of ["view-setup", "view-login", "view-pending", "view-library", "view-reader"]) {
     $(id).hidden = id !== view;
   }
 }
@@ -170,6 +173,16 @@ function effectiveProgress(book) {
 
 
 function renderLibrary() {
+  const catalogTab = state.tab === "catalog";
+  $("tab-shelf").setAttribute("aria-selected", String(!catalogTab));
+  $("tab-catalog").setAttribute("aria-selected", String(catalogTab));
+  $("members-button").hidden = !state.member?.isMaster;
+
+  if (catalogTab) {
+    renderCatalog();
+    return;
+  }
+
   const list = $("book-list");
   const books = [...(state.library?.books || [])];
 
@@ -184,7 +197,8 @@ function renderLibrary() {
     li.innerHTML = `
       <div class="book-head">
         <div class="book-title"></div>
-        <button class="icon book-remove" aria-label="서재에서 제거">✕</button>
+        <button class="icon book-action" hidden></button>
+        <button class="icon book-remove" aria-label="서재에서 빼기">✕</button>
       </div>
       <div class="book-meta"></div>
       <div class="meter"><span></span></div>`;
@@ -194,6 +208,20 @@ function renderLibrary() {
       : "아직 읽지 않음";
     li.querySelector(".meter span").style.width = `${pct}%`;
     li.addEventListener("click", () => (location.hash = `#/book/${book.id}`));
+
+    // 도서관 공개는 내가 올린 책만
+    if (book.mine) {
+      const action = li.querySelector(".book-action");
+      action.hidden = false;
+      action.textContent = book.is_public ? "🌐" : "🔒";
+      action.setAttribute("aria-pressed", String(book.is_public));
+      action.setAttribute("aria-label", book.is_public ? "도서관에 공개됨 — 눌러서 도서관에서 삭제" : "도서관에 공개");
+      action.addEventListener("click", event => {
+        event.stopPropagation();
+        togglePublic(book);
+      });
+    }
+
     li.querySelector(".book-remove").addEventListener("click", event => {
       event.stopPropagation();
       confirmRemoveBook(book);
@@ -202,6 +230,86 @@ function renderLibrary() {
   }));
 
   $("library-empty").hidden = books.length > 0;
+  $("catalog-empty").hidden = true;
+}
+
+
+// 도서관 — 다른 사람이 공개한 책을 내 서재로 가져온다
+function renderCatalog() {
+  const list = $("book-list");
+  const catalog = state.library?.catalog || [];
+
+  list.replaceChildren(...catalog.map(book => {
+    const li = document.createElement("li");
+    li.innerHTML = `
+      <div class="book-head">
+        <div class="book-title"></div>
+        <button class="book-get"></button>
+      </div>
+      <div class="book-meta"></div>`;
+    li.querySelector(".book-title").textContent = book.title;
+    li.querySelector(".book-meta").textContent =
+      book.mine ? "내가 올린 책" : book.owner ? `올린 사람: ${book.owner}` : "";
+
+    const get = li.querySelector(".book-get");
+    get.textContent = book.inShelf ? "✓ 내 서재" : "가져오기";
+    get.disabled = book.inShelf;
+    get.addEventListener("click", event => {
+      event.stopPropagation();
+      takeFromCatalog(book);
+    });
+
+    // 이미 내 서재에 있으면 바로 연다
+    li.addEventListener("click", () => {
+      if (book.inShelf) location.hash = `#/book/${book.id}`;
+      else takeFromCatalog(book);
+    });
+    return li;
+  }));
+
+  $("library-empty").hidden = true;
+  $("catalog-empty").hidden = catalog.length > 0;
+}
+
+
+function switchTab(tab) {
+  state.tab = tab;
+  try { localStorage.setItem("bv:tab", tab); } catch {}
+  renderLibrary();
+  refreshLibrary();
+}
+
+
+async function takeFromCatalog(book) {
+  if (book.inShelf) return;
+  if (!confirm(`'${book.title}'을(를) 내 서재로 가져올까요?`)) return;
+
+  try {
+    await addToShelf(book.id);
+    toast("내 서재로 가져왔습니다.");
+    await refreshLibrary();
+  } catch (error) {
+    toast(`가져오지 못했습니다. ${describe(error)}`);
+  }
+}
+
+
+async function togglePublic(book) {
+  const next = !book.is_public;
+
+  if (next
+    ? !confirm(`'${book.title}'을(를) 도서관에 공개할까요?\n\n승인된 다른 사람들이 이 책을 자기 서재로 가져가 읽을 수 있습니다.`)
+    : !confirm(`'${book.title}'을(를) 도서관에서 삭제할까요?\n\n더 이상 다른 사람이 가져갈 수 없습니다.\n이미 가져간 사람은 계속 읽을 수 있고, 내 서재에도 그대로 남습니다.`)) {
+    return;
+  }
+
+  try {
+    await setPublic(book.id, next);
+    toast(next ? "도서관에 공개했습니다." : "도서관에서 삭제했습니다.");
+    await refreshLibrary();
+  } catch (error) {
+    toast(`바꾸지 못했습니다. ${describe(error)}`);
+  }
 }
 
 
@@ -211,6 +319,7 @@ async function refreshLibrary() {
     await flushProgress();
     state.library = await fetchLibrary();
     $("library-status").textContent = "";
+    if (state.member?.isMaster) refreshMembersBadge();
   } catch (error) {
     state.library ??= cachedLibrary();
     $("library-status").textContent = `오프라인 — 저장된 목록을 보여 줍니다. (${describe(error)})`;
@@ -219,10 +328,14 @@ async function refreshLibrary() {
 }
 
 
-// PC의 "서재에서 제거"와 같은 의미 — 원본 파일은 건드리지 않는다
+// PC의 "서재에서 빼기"와 같은 의미 — 원본 파일은 건드리지 않는다
 async function confirmRemoveBook(book) {
-  if (!confirm(`'${book.title}'을(를) 서재에서 제거할까요?\n\n` +
-               "PC를 포함한 모든 기기의 서재에서 빠지고, 북마크와 읽던 위치도 함께 사라집니다.\n" +
+  const note = book.mine && !book.is_public
+    ? "다른 사람이 가져가지 않은 비공개 책이면 클라우드에서도 지워집니다.\n"
+    : "도서관과 다른 사람의 서재에는 영향이 없습니다.\n";
+
+  if (!confirm(`'${book.title}'을(를) 내 서재에서 뺄까요?\n\n` +
+               "PC를 포함한 내 모든 기기의 서재에서 빠집니다.\n" + note +
                "PC에 있는 원본 txt 파일은 삭제되지 않습니다.")) {
     return;
   }
@@ -231,7 +344,7 @@ async function confirmRemoveBook(book) {
     await removeBook(book);
     state.library.books = state.library.books.filter(b => b.id !== book.id);
     renderLibrary();
-    toast("서재에서 제거했습니다.");
+    toast("서재에서 뺐습니다.");
   } catch (error) {
     toast(`제거하지 못했습니다. ${describe(error)}`);
   }
@@ -247,6 +360,7 @@ async function addBooks(files) {
   }
 
   const added = [];
+  const linked = [];
   const skipped = [];
   const failed = [];
 
@@ -256,18 +370,86 @@ async function addBooks(files) {
       added.push((await uploadBook(file)).title);
     } catch (error) {
       if (error instanceof DuplicateBookError) skipped.push(error.message);
+      else if (error instanceof AddedFromCatalogError) linked.push(error.message);
       else failed.push(`${file.name}: ${describe(error)}`);
     }
   }
 
   const parts = [];
   if (added.length) parts.push(`${added.length}권 추가`);
+  if (linked.length) parts.push(`이미 올라온 책 ${linked.length}권을 내 서재로 가져옴`);
   if (skipped.length) parts.push(`이미 있는 책 ${skipped.length}권 건너뜀`);
   if (failed.length) parts.push(`실패 ${failed.length}권 — ${failed.join(", ")}`);
   toast(parts.join(" · "));
 
   await refreshLibrary();
   if (failed.length) $("library-status").textContent = `실패: ${failed.join(", ")}`;
+}
+
+
+// =========================================================
+// MEMBERS — 마스터 계정만. 가입 승인 / 거절
+// =========================================================
+
+async function refreshMembersBadge() {
+  try {
+    const pending = (await fetchMembers()).filter(m => m.status === "pending").length;
+    $("members-badge").textContent = String(pending);
+    $("members-badge").hidden = pending === 0;
+  } catch {}
+}
+
+
+async function openMembers() {
+  $("members-sheet").hidden = false;
+  $("members-status").textContent = "불러오는 중…";
+
+  let members;
+  try {
+    members = await fetchMembers();
+  } catch (error) {
+    $("members-status").textContent = describe(error);
+    return;
+  }
+
+  const pending = members.filter(m => m.status === "pending").length;
+  $("members-badge").textContent = String(pending);
+  $("members-badge").hidden = pending === 0;
+  $("members-status").textContent = !members.length ? "아직 다른 가입자가 없습니다."
+    : pending ? `승인을 기다리는 가입자 ${pending}명` : "승인을 기다리는 가입자가 없습니다.";
+
+  const label = { approved: "승인됨", rejected: "거절됨", pending: "승인 대기" };
+
+  $("members-list").replaceChildren(...members.map(member => {
+    const li = document.createElement("li");
+    li.className = "member";
+    li.innerHTML = `<div class="who"><div></div><div class="muted small"></div></div>`;
+    li.querySelector(".who div:first-child").textContent = member.email;
+    li.querySelector(".who .muted").textContent = label[member.status] || member.status;
+
+    const button = (text, status, primary) => {
+      const b = document.createElement("button");
+      b.textContent = text;
+      if (primary) b.className = "primary";
+      b.addEventListener("click", async () => {
+        if (status === "rejected" && member.status === "approved" &&
+            !confirm(`${member.email}의 승인을 해제할까요?\n\n서재와 도서관에 더 이상 들어올 수 없게 됩니다.`)) {
+          return;
+        }
+        try {
+          await setMemberStatus(member.user_id, status);
+          openMembers();
+        } catch (error) {
+          toast(`바꾸지 못했습니다. ${describe(error)}`);
+        }
+      });
+      li.append(b);
+    };
+
+    if (member.status !== "approved") button("승인", "approved", true);
+    if (member.status !== "rejected") button(member.status === "approved" ? "해제" : "거절", "rejected", false);
+    return li;
+  }));
 }
 
 
@@ -692,6 +874,26 @@ async function route() {
     return;
   }
 
+  // 마스터가 승인하기 전에는 아무것도 보이지 않는다
+  if (state.member?.status !== "approved") {
+    try {
+      state.member = await fetchMembership();
+    } catch {
+      // 오프라인 — 한 번 승인된 기기는 받아 둔 서재로 계속 읽는다
+      state.member ??= cachedLibrary() ? { status: "approved", isMaster: false } : null;
+    }
+  }
+
+  if (state.member?.status !== "approved") {
+    closeReader();
+    $("pending-message").innerHTML = state.member?.status === "rejected"
+      ? "가입이 승인되지 않았습니다.<br>마스터 계정에 문의해 주세요."
+      : "가입 승인 대기 중입니다.<br>마스터 계정이 승인하면 서재와 도서관이 열립니다.";
+    $("pending-email").textContent = data.session.user.email || "";
+    show("view-pending");
+    return;
+  }
+
   const match = location.hash.match(/^#\/book\/([0-9a-f-]+)$/);
 
   if (match) {
@@ -712,6 +914,14 @@ function startRealtime() {
     onProgress: onRemoteProgress,
     onBookmarks: onRemoteBookmarks,
     onBooks: () => { if (!$("view-library").hidden) refreshLibrary(); },
+    onMembers: async () => {
+      // 대기 중이던 내가 승인됐거나, 마스터에게 새 가입자가 생겼다
+      if (state.member?.status !== "approved") { state.member = null; route(); return; }
+      if (state.member.isMaster) {
+        if (!$("members-sheet").hidden) openMembers();
+        else refreshMembersBadge();
+      }
+    },
   });
 }
 
@@ -732,6 +942,12 @@ function bindEvents() {
     addBooks(files);
   });
   $("theme-button-lib").addEventListener("click", toggleTheme);
+  $("tab-shelf").addEventListener("click", () => switchTab("shelf"));
+  $("tab-catalog").addEventListener("click", () => switchTab("catalog"));
+  $("members-button").addEventListener("click", openMembers);
+  $("members-close").addEventListener("click", () => ($("members-sheet").hidden = true));
+  $("pending-refresh").addEventListener("click", () => { state.member = null; route(); });
+  $("pending-logout").addEventListener("click", () => sb.auth.signOut());
 
   $("back-button").addEventListener("click", () => (location.hash = "#/"));
   $("theme-button").addEventListener("click", toggleTheme);
@@ -789,6 +1005,7 @@ function bindEvents() {
 
 async function boot() {
   document.documentElement.style.setProperty("--reader-font-size", `${fontSize()}px`);
+  try { if (localStorage.getItem("bv:tab") === "catalog") state.tab = "catalog"; } catch {}
 
   if (!configured) {
     show("view-setup");
@@ -809,6 +1026,7 @@ async function boot() {
 
     // onAuthStateChange 안에서 바로 Supabase를 호출하면 교착될 수 있어 한 틱 미룬다
     setTimeout(() => {
+      state.member = null;
       if (session) startRealtime();
       else { state.unsubscribe?.(); state.unsubscribe = null; state.library = null; }
       route();

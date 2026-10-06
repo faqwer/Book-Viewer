@@ -51,11 +51,29 @@
   </section>
 
 
+  <!-- 가입 승인 대기 -->
+  <section id="view-pending" class="view center" hidden>
+    <div class="panel">
+      <h1>📖 Book Viewer</h1>
+      <p id="pending-message" class="muted">가입 승인 대기 중입니다.<br>마스터 계정이 승인하면 서재와 도서관이 열립니다.</p>
+      <p id="pending-email" class="muted small"></p>
+      <div class="row">
+        <button type="button" id="pending-refresh" class="primary">다시 확인</button>
+        <button type="button" id="pending-logout">로그아웃</button>
+      </div>
+    </div>
+  </section>
+
+
   <!-- 서재 -->
   <section id="view-library" class="view" hidden>
     <header class="bar">
-      <h1>서재</h1>
+      <nav class="tabs" role="tablist">
+        <button id="tab-shelf" class="tab" role="tab" aria-selected="true">내 서재</button>
+        <button id="tab-catalog" class="tab" role="tab" aria-selected="false">도서관</button>
+      </nav>
       <div class="actions">
+        <button id="members-button" class="icon" aria-label="가입 승인" hidden>👥<span id="members-badge" class="badge" hidden></span></button>
         <button id="add-book-button" class="icon" aria-label="책 추가">＋</button>
         <input id="add-book-input" type="file" accept=".txt,text/plain" multiple hidden>
         <button id="refresh-button" class="icon" aria-label="새로고침">↻</button>
@@ -71,8 +89,25 @@
     <div id="library-empty" class="center empty" hidden>
       <div>
         <div class="big">📚</div>
-        <p class="muted">아직 올라온 책이 없습니다.<br>위의 ＋ 버튼으로 폰에 있는 txt를 올리거나,<br>PC 앱에서 로그인하면 PC 서재가 여기에 나타납니다.</p>
+        <p class="muted">아직 서재에 책이 없습니다.<br>위의 ＋ 버튼으로 폰에 있는 txt를 올리거나,<br><b>도서관</b>에서 다른 사람이 공개한 책을 가져오세요.</p>
       </div>
+    </div>
+
+    <div id="catalog-empty" class="center empty" hidden>
+      <div>
+        <div class="big">🏛</div>
+        <p class="muted">아직 도서관에 공개된 책이 없습니다.<br>내 서재의 책에서 🔒 버튼을 누르면<br>도서관에 공개할 수 있습니다.</p>
+      </div>
+    </div>
+
+    <!-- 가입 승인 (마스터만) -->
+    <div id="members-sheet" class="sheet" hidden>
+      <div class="sheet-head">
+        <strong>가입 승인</strong>
+        <button id="members-close" class="icon" aria-label="닫기">✕</button>
+      </div>
+      <p id="members-status" class="muted small members-status" role="status"></p>
+      <ul id="members-list"></ul>
     </div>
   </section>
 
