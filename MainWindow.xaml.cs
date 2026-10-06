@@ -777,7 +777,7 @@ public partial class MainWindow : Window
 
                     if (line >= 0)
                     {
-                        NovelText.ScrollToLine(line);
+                        ScrollLineToTop(line);
                     }
 
                     // 여기서 UpdateLayout()을 한 번 더 부르면
@@ -797,6 +797,33 @@ public partial class MainWindow : Window
                         DispatcherPriority.Background);
                 }
             }));
+    }
+
+
+    // TextBox.ScrollToLine은 BringIntoView라 "보이게 할 만큼만" 스크롤한다.
+    // 지금 화면보다 아래 줄로 가면 그 줄이 화면 맨 아래에 놓여, 화면 맨 위 글자
+    // (= 위치의 정의)가 한 화면만큼 앞선다. 다른 기기에서 받은 위치나
+    // 북마크로 갈 때 엉뚱한 곳이 보이던 원인. 그 줄을 정확히 맨 위에 둔다.
+    private void ScrollLineToTop(
+        int line)
+    {
+        Rect rect =
+            NovelText.GetRectFromCharacterIndex(
+                NovelText.GetCharacterIndexFromLineIndex(line));
+
+        if (rect.IsEmpty ||
+            NovelText.Template?.FindName("PART_ContentHost", NovelText)
+                is not ScrollViewer host)
+        {
+            NovelText.ScrollToLine(line);
+            return;
+        }
+
+        double viewportTop =
+            host.TranslatePoint(new Point(0, 0), NovelText).Y;
+
+        NovelText.ScrollToVerticalOffset(
+            NovelText.VerticalOffset + rect.Top - viewportTop);
     }
 
 
@@ -1220,7 +1247,7 @@ public partial class MainWindow : Window
 
         if (targetLine >= 0)
         {
-            NovelText.ScrollToLine(targetLine);
+            ScrollLineToTop(targetLine);
         }
 
         NovelText.UpdateLayout();
