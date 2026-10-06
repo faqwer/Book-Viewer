@@ -75,6 +75,10 @@ public partial class MainWindow : Window
 
     private bool _closeAfterSync;
 
+    // 시작할 때 이어 열 책의 원본이 없다. 로그인 세션이 살아난 뒤
+    // 클라우드 사본을 받아 연다 (RestoreLastOpenedBook은 그보다 먼저 돈다)
+    private Book? _restoreFromCloud;
+
     // 본문 찾기 결과. 책이 바뀌면 NovelText.Text 인스턴스가 바뀌므로
     // 결과를 만든 원문을 들고 있다가 다르면 다시 찾는다.
     private readonly List<int> _searchHits = new();
@@ -178,6 +182,15 @@ public partial class MainWindow : Window
 
         _syncPollTimer.Start();
 
+        if (_restoreFromCloud != null)
+        {
+            _ = OpenFromCloudAsync(
+                _restoreFromCloud,
+                silent: true);
+
+            _restoreFromCloud = null;
+        }
+
         UpdateSyncUi();
     }
 
@@ -196,6 +209,14 @@ public partial class MainWindow : Window
                     x.FilePath,
                     path,
                     StringComparison.OrdinalIgnoreCase));
+
+        if (book != null &&
+            !File.Exists(book.FilePath) &&
+            !string.IsNullOrEmpty(book.RemoteId))
+        {
+            _restoreFromCloud = book;
+            return;
+        }
 
         if (book == null ||
             !File.Exists(book.FilePath))
@@ -614,6 +635,17 @@ public partial class MainWindow : Window
         {
             if (!File.Exists(book.FilePath))
             {
+                // 클라우드에 올라간 책이면 사본을 받아 와서 연다
+                if (!string.IsNullOrEmpty(book.RemoteId) &&
+                    _sync.IsSignedIn)
+                {
+                    _ = OpenFromCloudAsync(
+                        book,
+                        silent);
+
+                    return;
+                }
+
                 if (!silent)
                 {
                     MessageBox.Show(
@@ -680,6 +712,54 @@ public partial class MainWindow : Window
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
             }
+        }
+    }
+
+
+    // 원본이 사라진 책: 동기화가 올려 둔 본문을 cloud 폴더에 받아
+    // FilePath를 바꿔 준다 (SyncService.MergeBooksAsync). 그 뒤에 연다.
+    private async Task OpenFromCloudAsync(
+        Book book,
+        bool silent)
+    {
+        Cursor previous = Cursor;
+        Cursor = Cursors.Wait;
+
+        try
+        {
+            await _sync.SyncAsync();
+        }
+        finally
+        {
+            Cursor = previous;
+        }
+
+        // 받는 사이에 서재에서 빠졌거나, 시작 복원 중에 다른 책을 열었다
+        if (!_books.Contains(book) ||
+            silent && _currentBook != null)
+        {
+            return;
+        }
+
+        if (File.Exists(book.FilePath))
+        {
+            OpenExistingBook(
+                book,
+                silent);
+
+            SelectCurrentBookInList();
+            return;
+        }
+
+        if (!silent)
+        {
+            MessageBox.Show(
+                "원본 파일을 찾을 수 없고, 클라우드에서도 받지 못했습니다.\n\n" +
+                "오프라인이거나, 원본이 있던 드라이브가 연결되어 있지 않거나, " +
+                "아직 클라우드에 올라가지 않은 책일 수 있습니다.",
+                "BOOK VIEWER",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
         }
     }
 

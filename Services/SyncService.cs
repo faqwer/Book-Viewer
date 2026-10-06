@@ -487,6 +487,26 @@ public sealed class SyncService
                     continue;
                 }
 
+                // 원본 파일을 지웠거나 옮겼다 → 올려 둔 본문을 받아 클라우드 사본으로 바꾼다.
+                // 위치 · 북마크는 같은 문자열의 인덱스라 그대로 맞는다.
+                if (row.UploadedHash != null &&
+                    row.StoragePath != null &&
+                    await Task.Run(() => IsFileGone(book.FilePath)))
+                {
+                    string cloudPath =
+                        BookContentService.CloudPath(row.Id);
+
+                    if (await DownloadAsync(row, cloudPath))
+                    {
+                        book.FilePath = cloudPath;
+                        book.ContentHash = row.UploadedHash;
+                        book.UploadedHash = row.UploadedHash;
+                        changed = true;
+                    }
+
+                    continue;
+                }
+
                 // 다른 기기가 새 화를 덧붙여 다시 올렸다 → 받아 둔 사본 갱신
                 if (BookContentService.IsCloudCopy(book.FilePath) &&
                     row.UploadedHash != null &&
@@ -981,6 +1001,29 @@ public sealed class SyncService
             {
                 book.ContentHash = hash;
             }
+        }
+    }
+
+
+    // 원본이 정말 없어졌는지. 드라이브째 안 보이면(외장 드라이브를 뺐거나
+    // 네트워크 드라이브가 끊김) 곧 돌아올 수 있으므로 없어진 것으로 치지 않는다.
+    private static bool IsFileGone(string path)
+    {
+        try
+        {
+            string? root = Path.GetPathRoot(path);
+
+            if (!string.IsNullOrEmpty(root) &&
+                !Directory.Exists(root))
+            {
+                return false;
+            }
+
+            return !File.Exists(path);
+        }
+        catch
+        {
+            return false;
         }
     }
 
