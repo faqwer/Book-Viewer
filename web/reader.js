@@ -103,6 +103,11 @@ export class Reader extends TextBase {
   }
 
 
+  get ready() {
+    return this.content.children.length > 0;
+  }
+
+
   render(lo, hi) {
     const frag = document.createDocumentFragment();
     for (let i = lo; i < hi; i++) frag.appendChild(this.makeEl(i));

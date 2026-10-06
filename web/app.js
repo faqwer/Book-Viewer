@@ -384,7 +384,8 @@ function closeReader() {
   hideBanner();
   $("sheet").hidden = true;
   if (state.reader) {
-    savePosition(state.reader.topPosition(), false);
+    // 아직 위치를 잡기 전(본문 받는 중)이면 topPosition()이 0이다 — 저장하면 처음으로 되돌아간다
+    if (state.reader.ready) savePosition(state.reader.topPosition(), false);
     state.reader.destroy();
   }
   state.reader = null;
@@ -645,7 +646,7 @@ function bindEvents() {
   // 폰은 앱을 그냥 닫는 경우가 많다 — 화면이 가려지는 순간이 사실상 주된 저장 시점
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
-      if (state.reader) savePosition(state.reader.topPosition(), false);
+      if (state.reader?.ready) savePosition(state.reader.topPosition(), false);
       flushProgress();
       return;
     }

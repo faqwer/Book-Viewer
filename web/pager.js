@@ -5,9 +5,13 @@
 //
 // 배치: 높이가 고정된 상자에 CSS 다단(column)으로 글을 흘리면 넘치는 글이 오른쪽에
 // 단을 계속 만든다. 한 단 = 한 쪽이고, 상자를 펼침면 너비만큼 왼쪽으로 밀어 넘긴다.
-// 책 전체를 한 번에 흘리면 폰이 버티지 못하므로 약 2만 자씩 "묶음"으로 나눠
-// 지금 묶음만 배치한다. 묶음 경계는 되도록 빈 줄(장면 전환)에서 끊고,
-// 묶음 마지막 쪽은 덜 찰 수 있다 (장 끝처럼).
+// 책 전체를 한 번에 흘리면 폰이 버티지 못하므로 약 2만 자 구간(window)만 배치한다.
+// 구간 경계는 미리 정해 둔 지점(되도록 빈 줄)이고, 구간 마지막 쪽은 덜 찰 수 있다.
+//
+// 바깥에서 위치를 정할 때(책 열기 · 동기화 · 북마크 · 화면 크기 변경)는 구간을
+// 그 글자에서 시작해, 펼침면이 정확히 그 글자로 시작하게 한다. 그러지 않으면
+// "그 글자가 든 쪽"이 보여 위치가 쪽 단위로 앞당겨지고, 폴드를 접고 펼 때마다
+// 저장 위치가 조금씩 앞으로 밀린다.
 //
 // 책장 넘김: 넘기기 전 쪽들을 복제해 위에 덮어 두고, 실제 본문은 곧바로 다음
 // 펼침면으로 옮긴다. 그 위에서 한 장(앞면 = 넘어가는 쪽, 뒷면 = 새로 나타나는 쪽)이
@@ -39,10 +43,11 @@ export class PagedReader extends TextBase {
     this.fx = root.querySelector(".pager-fx");
     this.range = document.createRange();
 
-    this.blocks = [0];  // 묶음 시작 문단 인덱스. 마지막 값은 문단 수
-    this.block = -1;
-    this.lo = 0;        // 지금 묶음의 첫 문단
-    this.spread = 0;    // 묶음 안에서 몇 번째 펼침면인지
+    this.bounds = [0];  // 구간 경계 (원본 인덱스, 문단 시작). 마지막 값은 글 길이
+    this.winStart = -1; // 지금 배치한 구간 [winStart, winEnd)
+    this.winEnd = -1;
+    this.lo = 0;        // 구간의 첫 문단
+    this.spread = 0;    // 구간 안에서 몇 번째 펼침면인지
     this.spreads = 1;
     this.flip = null;
     this.drag = null;
@@ -65,41 +70,61 @@ export class PagedReader extends TextBase {
 
   setText(text) {
     super.setText(text);
-    this.blocks = this.splitBlocks();
-    this.block = -1;
+    this.bounds = this.splitBounds();
+    this.winStart = -1;
+    this.winEnd = -1;
   }
 
 
-  splitBlocks() {
+  get ready() {
+    return this.winStart >= 0;
+  }
+
+
+  splitBounds() {
     const n = this.starts.length;
-    const blocks = [0];
+    const bounds = [0];
     let begin = 0;
 
     for (let i = 0; i < n - 1; i++) {
-      const size = this.paraEnd(i) - this.starts[begin];
+      const size = this.paraEnd(i) - begin;
       if (size < BLOCK_CHARS) continue;
 
       const blank = this.paraEnd(i) - this.starts[i] <= 1; // 빈 줄 (\r만 남은 줄 포함)
       if (blank || size >= BLOCK_CHARS * 1.5) {
-        blocks.push(i + 1);
-        begin = i + 1;
+        begin = this.starts[i + 1];
+        bounds.push(begin);
       }
     }
 
-    blocks.push(n);
-    return blocks;
+    bounds.push(this.text.length);
+    return bounds;
   }
 
 
-  blockOf(i) {
-    let lo = 0;
-    let hi = this.blocks.length - 2;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (this.blocks[mid] <= i) lo = mid;
-      else hi = mid - 1;
+  // 바깥에서 정한 위치를 경계로 삼는다. 앞뒤로 오가도 같은 구간 · 같은 쪽 나눔이
+  // 나오도록 경계 목록 자체에 넣고, 너무 가까운 기존 경계는 지워 짧은 구간을 막는다.
+  anchor(pos) {
+    if (this.bounds.includes(pos)) return;
+    const last = this.text.length;
+    this.bounds = this.bounds.filter(b => b === 0 || b === last || Math.abs(b - pos) >= BLOCK_CHARS / 4);
+    this.bounds.push(pos);
+    this.bounds.sort((a, b) => a - b);
+  }
+
+
+  nextBound(pos) {
+    return this.bounds.find(b => b > pos) ?? this.text.length;
+  }
+
+
+  prevBound(pos) {
+    let found = 0;
+    for (const b of this.bounds) {
+      if (b >= pos) break;
+      found = b;
     }
-    return lo;
+    return found;
   }
 
 
@@ -132,12 +157,24 @@ export class PagedReader extends TextBase {
   }
 
 
-  renderBlock(b) {
+  // 원본 [a, b)를 배치한다. a · b는 문단 중간일 수 있다
+  renderWindow(a, b) {
     const frag = document.createDocumentFragment();
-    for (let i = this.blocks[b]; i < this.blocks[b + 1]; i++) frag.appendChild(this.makeEl(i));
+    const first = this.indexOf(a);
+    const final = b > a ? this.indexOf(b - 1) : first;
+
+    for (let i = first; i <= final; i++) {
+      let t = this.text.slice(Math.max(this.starts[i], a), Math.min(this.paraEnd(i), b));
+      if (t.endsWith("\r")) t = t.slice(0, -1);
+      const p = document.createElement("p");
+      p.textContent = t || "​"; // 빈 줄도 높이를 갖게
+      frag.appendChild(p);
+    }
+
     this.flow.replaceChildren(frag);
-    this.block = b;
-    this.lo = this.blocks[b];
+    this.winStart = a;
+    this.winEnd = b;
+    this.lo = first;
     this.show(0);
 
     const last = this.flow.lastElementChild;
@@ -176,19 +213,16 @@ export class PagedReader extends TextBase {
   }
 
 
-  pageOfPosition(position) {
-    const i = this.indexOf(position);
-    const p = this.flow.children[i - this.lo];
-    if (!p) return 0;
-    const offset = position - this.starts[i];
-    return this.pageOf(offset > 0 ? this.charRect(p, offset) : this.lineRects(p)[0]);
+  // 구간의 k번째 문단 요소가 원본 어디서 시작하는지 (첫 문단은 잘려 있을 수 있다)
+  elStart(k) {
+    return Math.max(this.starts[this.lo + k], this.winStart);
   }
 
 
   // 쪽의 첫 글자. 문단 → 문단 안 글자 순으로 이진 탐색한다
   firstPositionOfPage(page) {
     const kids = this.flow.children;
-    if (!kids.length) return this.starts[this.lo] ?? 0;
+    if (!kids.length) return this.winStart;
 
     const left = this.flow.getBoundingClientRect().left;
     const lastPage = p => {
@@ -198,7 +232,7 @@ export class PagedReader extends TextBase {
 
     let lo = 0;
     let hi = kids.length - 1;
-    if (lastPage(kids[hi]) < page) return this.starts[this.lo + hi];
+    if (lastPage(kids[hi]) < page) return this.elStart(hi);
 
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
@@ -207,8 +241,8 @@ export class PagedReader extends TextBase {
     }
 
     const p = kids[lo];
-    const i = this.lo + lo;
-    if (this.pageOf(this.lineRects(p)[0], left) >= page) return this.starts[i];
+    const start = this.elStart(lo);
+    if (this.pageOf(this.lineRects(p)[0], left) >= page) return start;
 
     // 문단이 쪽 경계에 걸쳐 있다 — 새 쪽에 놓인 첫 글자를 찾는다
     let a = 0;
@@ -218,7 +252,7 @@ export class PagedReader extends TextBase {
       if (this.pageOf(this.charRect(p, mid), left) >= page) b = mid;
       else a = mid + 1;
     }
-    return Math.min(this.starts[i] + a, this.paraEnd(i));
+    return Math.min(start + a, this.paraEnd(this.lo + lo), this.winEnd);
   }
 
 
@@ -231,16 +265,16 @@ export class PagedReader extends TextBase {
     this.dropFlip();
     if (!this.layout()) return;
 
+    // 그 글자에서 시작하는 구간을 배치 → 첫 펼침면이 정확히 그 글자로 시작한다
     position = Math.max(0, Math.min(position, this.text.length));
-    this.renderBlock(this.blockOf(this.indexOf(position)));
-
-    const spread = Math.floor(this.pageOfPosition(position) / this.cols);
-    this.show(Math.min(spread, this.spreads - 1));
+    if (position >= this.text.length) position = this.prevBound(this.text.length);
+    else this.anchor(position);
+    this.renderWindow(position, this.nextBound(position));
   }
 
 
   topPosition() {
-    if (this.block < 0) return 0;
+    if (!this.ready) return 0;
     return this.firstPositionOfPage(this.spread * this.cols);
   }
 
@@ -267,16 +301,18 @@ export class PagedReader extends TextBase {
   // 넘기기
   // =========================================================
 
+  // 구간 밖으로 나가면 앞 · 뒤 구간을 배치한다 (spread -1 = 그 구간의 마지막 펼침면)
   targetOf(dir) {
+    const { winStart: a, winEnd: b } = this;
     const spread = this.spread + dir;
-    if (spread < 0) return this.block > 0 ? { block: this.block - 1, spread: -1 } : null;
-    if (spread >= this.spreads) return this.block < this.blocks.length - 2 ? { block: this.block + 1, spread: 0 } : null;
-    return { block: this.block, spread };
+    if (spread < 0) return a > 0 ? { a: this.prevBound(a), b: a, spread: -1 } : null;
+    if (spread >= this.spreads) return b < this.text.length ? { a: b, b: this.nextBound(b), spread: 0 } : null;
+    return { a, b, spread };
   }
 
 
   moveTo(target) {
-    if (target.block !== this.block) this.renderBlock(target.block);
+    if (target.a !== this.winStart || target.b !== this.winEnd) this.renderWindow(target.a, target.b);
     this.show(target.spread < 0 ? this.spreads - 1 : target.spread);
   }
 
@@ -350,7 +386,7 @@ export class PagedReader extends TextBase {
     const target = this.targetOf(dir);
     if (!target) return false;
 
-    const from = { block: this.block, spread: this.spread };
+    const from = { a: this.winStart, b: this.winEnd, spread: this.spread };
     const first = this.spread * this.cols;
     let under = null;
     let leaf;
@@ -438,8 +474,7 @@ export class PagedReader extends TextBase {
     if (commit) {
       this.notify();
     } else {
-      if (f.from.block !== this.block) this.renderBlock(f.from.block);
-      this.show(f.from.spread);
+      this.moveTo(f.from);
     }
   }
 
@@ -556,7 +591,7 @@ export class PagedReader extends TextBase {
   onResize() {
     clearTimeout(this.resizeTimer);
     this.resizeTimer = setTimeout(() => {
-      if (this.block < 0) return;
+      if (!this.ready) return;
       if (this.flip) this.endFlip(this.flip.commit);
       this.relayout(() => {});
     }, 150);
