@@ -62,6 +62,15 @@ public partial class MainWindow : Window
     // 옮긴 뒤라면 화면을 튀게 하지 않고 배너로만 알린다.
     private bool _scrolledSinceOpen;
 
+    // 마지막으로 사용자가 직접 페이지를 넘긴 시각.
+    // ScrollChanged는 창 크기 · 레이아웃 · 복원으로도 발생하는데, 그런 스크롤까지
+    // "이 기기에서 읽었다"로 기록하면 앱을 켜는 순간 다른 기기의 더 새로운 위치를
+    // 옛 위치로 덮어쓴다. 이 시각 직후의 스크롤만 읽은 것으로 친다.
+    private DateTime _lastUserScrollInput;
+
+    private static readonly TimeSpan UserScrollWindow =
+        TimeSpan.FromSeconds(1);
+
     private ProgressRow? _pendingRemoteProgress;
 
     private bool _closeAfterSync;
@@ -880,10 +889,11 @@ public partial class MainWindow : Window
         int position =
             GetTopVisiblePosition();
 
-        // 글꼴 변경 · 종료 같은 경로도 여기를 지나간다.
-        // 실제로 위치가 바뀐 경우만 "이 기기에서 읽었다"로 기록해야
+        // 글꼴 변경 · 종료 · 창 크기 · 레이아웃 같은 경로도 여기를 지나간다.
+        // 사용자가 직접 넘겨서 위치가 바뀐 경우만 "이 기기에서 읽었다"로 기록해야
         // 다른 기기의 더 새로운 위치를 괜히 덮어쓰지 않는다.
-        if (position != _currentBook.LastPosition)
+        if (position != _currentBook.LastPosition &&
+            IsUserScrolling())
         {
             _currentBook.PositionUpdatedAt =
                 SyncService.Now();
@@ -902,6 +912,20 @@ public partial class MainWindow : Window
         UpdateProgress();
 
         ScheduleLibrarySave();
+    }
+
+
+    private void MarkUserScrollInput()
+    {
+        _lastUserScrollInput =
+            DateTime.UtcNow;
+    }
+
+
+    private bool IsUserScrolling()
+    {
+        return DateTime.UtcNow - _lastUserScrollInput <
+               UserScrollWindow;
     }
 
 
@@ -1994,6 +2018,8 @@ public partial class MainWindow : Window
         object sender,
         RoutedEventArgs e)
     {
+        MarkUserScrollInput();
+
         NovelText.PageUp();
 
         NovelText.Focus();
@@ -2004,6 +2030,8 @@ public partial class MainWindow : Window
         object sender,
         RoutedEventArgs e)
     {
+        MarkUserScrollInput();
+
         NovelText.PageDown();
 
         NovelText.Focus();
@@ -2019,7 +2047,10 @@ public partial class MainWindow : Window
         MouseWheelEventArgs e)
     {
         if (Keyboard.Modifiers != ModifierKeys.Control)
+        {
+            MarkUserScrollInput();
             return;
+        }
 
         if (e.Delta > 0)
             ChangeFontSize(1);
@@ -2047,10 +2078,13 @@ public partial class MainWindow : Window
         object sender,
         KeyEventArgs e)
     {
-        if (Keyboard.Modifiers != ModifierKeys.None)
+        if (IsTypingInInput())
             return;
 
-        if (IsTypingInInput())
+        // Home / End / Shift+Space는 Window_KeyDown이 처리하지만 여기를 먼저 지난다
+        MarkUserScrollInput();
+
+        if (Keyboard.Modifiers != ModifierKeys.None)
             return;
 
         switch (e.Key)

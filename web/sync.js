@@ -268,8 +268,12 @@ let flushing = null;
 
 // 서버 함수가 더 새로운 값만 반영하므로 늦게 도착한 옛 위치가 최신을 덮지 못한다
 export function flushProgress() {
-  if (!sb || flushing) return flushing;
+  if (!sb) return Promise.resolve();
+  if (flushing) return flushing;
 
+  // 해제는 반드시 .finally()로 — 올릴 것이 없으면 async 본문이 await 없이 끝나는데,
+  // 본문 안의 finally에서 null로 돌리면 그게 아래 대입보다 먼저 실행되어
+  // 이미 끝난 Promise가 flushing에 영영 남고, 이후 모든 호출이 아무것도 올리지 않는다.
   flushing = (async () => {
     try {
       for (let i = 0; i < localStorage.length; i++) {
@@ -294,10 +298,10 @@ export function flushProgress() {
       }
     } catch {
       // 오프라인 — 다음 기회에
-    } finally {
-      flushing = null;
     }
-  })();
+  })().finally(() => {
+    flushing = null;
+  });
 
   return flushing;
 }
