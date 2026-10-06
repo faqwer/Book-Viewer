@@ -12,6 +12,7 @@
   --reader-text: #dadada;
   --hover: #303030;
   --accent: #e0a030;
+  --spine: rgb(0 0 0 / 0.35);
   color-scheme: dark;
 }
 
@@ -27,6 +28,7 @@
   --reader-text: #303030;
   --hover: #e5e5e5;
   --accent: #b07a10;
+  --spine: rgb(0 0 0 / 0.12);
   color-scheme: light;
 }
 
@@ -62,6 +64,7 @@ button.icon {
   padding: 8px;
   font-size: 18px;
 }
+button.icon[aria-pressed="true"] { color: var(--accent); background: var(--hover); }
 
 input[type="email"], input[type="password"] {
   display: block;
@@ -191,6 +194,109 @@ h1 { font-size: 20px; font-weight: 600; margin: 0; }
 #content p {
   margin: 0;
   white-space: pre-wrap;
+}
+
+/* ---------- 책 모드 (pager.js) ---------- */
+
+#pager {
+  position: fixed;
+  inset: 0;
+  background: var(--bg);
+  touch-action: none;   /* 좌우 스와이프를 브라우저가 가로채지 않게 */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.pager-viewport,
+.pager-fx {
+  position: absolute;
+  top: calc(28px + env(safe-area-inset-top));
+  bottom: calc(32px + env(safe-area-inset-bottom));
+  left: env(safe-area-inset-left);
+  right: env(safe-area-inset-right);
+}
+
+.pager-viewport { overflow: hidden; }
+
+/* 너비 · 높이 · 단 수 · 단 간격은 pager.js가 화면에 맞춰 정한다 */
+.pager-flow {
+  position: absolute;
+  top: 0;
+  column-fill: auto;
+  orphans: 1;
+  widows: 1;
+  color: var(--reader-text);
+  font-size: var(--reader-font-size, 18px);
+  line-height: 1.8;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.pager-flow p { margin: 0; white-space: pre-wrap; }
+
+/* 두 쪽 펼침의 책등 그림자 */
+#pager.two .pager-viewport::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 64px;
+  transform: translateX(-50%);
+  background: linear-gradient(90deg, transparent, var(--spine) 50%, transparent);
+  pointer-events: none;
+}
+
+.pager-fx { pointer-events: none; perspective: 3000px; }
+
+.pager-face {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+}
+.pager-leaf {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+.pager-leaf.hinge-left { transform-origin: left center; }
+.pager-leaf.hinge-right { transform-origin: right center; }
+.pager-leaf > .pager-face {
+  left: 0;
+  width: 100%;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.pager-leaf > .back { transform: rotateY(180deg); }
+
+/* 들린 정도(--lift: 0~1)만큼 책등 쪽이 어두워진다 */
+.pager-shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: calc(var(--lift, 0) * 0.55);
+}
+.hinge-left > .front > .pager-shade,
+.hinge-right > .back > .pager-shade {
+  background: linear-gradient(90deg, rgb(0 0 0 / 0.45), rgb(0 0 0 / 0.08) 35%, transparent 70%, rgb(255 255 255 / 0.06));
+}
+.hinge-right > .front > .pager-shade,
+.hinge-left > .back > .pager-shade {
+  background: linear-gradient(270deg, rgb(0 0 0 / 0.45), rgb(0 0 0 / 0.08) 35%, transparent 70%, rgb(255 255 255 / 0.06));
+}
+
+/* 넘어가는 장이 아래 쪽에 드리우는 그림자 */
+.pager-cast {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at 50% 50%, rgb(0 0 0 / 0.28), transparent 75%);
 }
 
 .chrome {

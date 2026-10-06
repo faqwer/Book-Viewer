@@ -13,6 +13,7 @@ import {
   uploadBook, DuplicateBookError, removeBook,
 } from "./sync.js";
 import { Reader } from "./reader.js";
+import { PagedReader } from "./pager.js";
 
 const $ = id => document.getElementById(id);
 
@@ -308,7 +309,7 @@ async function openBook(bookId) {
   state.book = book;
   state.scrolledSinceOpen = false;
 
-  const reader = new Reader($("scroller"), $("content"), onUserScroll);
+  const reader = createReader();
   reader.setText(text);
   state.reader = reader;
 
@@ -323,6 +324,59 @@ async function openBook(bookId) {
   $("loading").hidden = true;
 
   loadBookmarks();
+}
+
+
+// =========================================================
+// 책 모드 — 쪽 넘기기 (넓은 화면은 두 쪽 펼침)
+// =========================================================
+
+function isPaged() {
+  try { return localStorage.getItem("bv:paged") === "1"; } catch { return false; }
+}
+
+
+function createReader() {
+  const paged = isPaged();
+  $("scroller").hidden = paged;
+  $("pager").hidden = !paged;
+  $("paged-button").setAttribute("aria-pressed", String(paged));
+
+  return paged
+    ? new PagedReader($("pager"), onUserScroll, { onTap: toggleChrome })
+    : new Reader($("scroller"), $("content"), onUserScroll);
+}
+
+
+// 보던 글자를 그대로 두고 리더만 바꿔 끼운다
+function togglePaged() {
+  const next = !isPaged();
+  try { localStorage.setItem("bv:paged", next ? "1" : "0"); } catch {}
+
+  if (!state.reader) {
+    $("paged-button").setAttribute("aria-pressed", String(next));
+    return;
+  }
+
+  const position = state.reader.topPosition();
+  const text = state.reader.text;
+  state.reader.destroy();
+
+  const reader = createReader();
+  reader.setText(text);
+  state.reader = reader;
+  reader.jumpTo(position);
+  updateProgressUi();
+
+  toast(next ? "책 모드 — 좌우로 넘기세요" : "스크롤 모드");
+}
+
+
+// 본문을 톡 치면 위아래 막대를 보이고 숨긴다 (글자 선택 중일 때는 제외)
+function toggleChrome() {
+  if (String(getSelection()) !== "") return;
+  $("view-reader").classList.toggle("immersive");
+  $("sheet").hidden = true;
 }
 
 
@@ -585,12 +639,8 @@ function bindEvents() {
     if (state.reader) jumpAndRecord(Math.floor((Number(e.target.value) / 1000) * state.reader.length));
   });
 
-  // 본문을 톡 치면 위아래 막대를 보이고 숨긴다 (글자 선택 중일 때는 제외)
-  $("scroller").addEventListener("click", () => {
-    if (String(getSelection()) !== "") return;
-    $("view-reader").classList.toggle("immersive");
-    $("sheet").hidden = true;
-  });
+  $("scroller").addEventListener("click", toggleChrome);
+  $("paged-button").addEventListener("click", togglePaged);
 
   // 폰은 앱을 그냥 닫는 경우가 많다 — 화면이 가려지는 순간이 사실상 주된 저장 시점
   document.addEventListener("visibilitychange", () => {

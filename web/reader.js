@@ -11,19 +11,11 @@ const MAX_RENDERED = 600;
 const EDGE_PX = 2000;   // 이만큼 남으면 미리 늘린다
 
 
-export class Reader {
-  constructor(scroller, content, onUserScroll) {
-    this.scroller = scroller;
-    this.content = content;
-    this.onUserScroll = onUserScroll;
+// 본문과 문단 인덱스 — 스크롤 모드(Reader)와 책 모드(PagedReader)가 함께 쓴다
+export class TextBase {
+  constructor() {
     this.text = "";
     this.starts = [];
-    this.lo = 0;
-    this.hi = 0;
-    this.suppress = 0;
-
-    this.handleScroll = this.handleScroll.bind(this);
-    scroller.addEventListener("scroll", this.handleScroll, { passive: true });
   }
 
 
@@ -77,6 +69,37 @@ export class Reader {
       else hi = mid - 1;
     }
     return lo;
+  }
+
+
+  // 위치에서 시작하는 첫 문장 (PC의 GetFirstVisibleSentence와 같은 규칙)
+  sentenceAt(position) {
+    const rest = this.text.slice(position, position + 400);
+    let end = -1;
+    for (const ch of [".", "!", "?", "。", "！", "？"]) {
+      const k = rest.indexOf(ch);
+      if (k >= 0 && (end < 0 || k < end)) end = k;
+    }
+    let s = end >= 0 ? rest.slice(0, end + 1) : rest.slice(0, 60);
+    s = s.replace(/[\r\n]/g, " ").trim();
+    if (s.length > 50) s = s.slice(0, 50) + "...";
+    return s || "현재 위치";
+  }
+}
+
+
+export class Reader extends TextBase {
+  constructor(scroller, content, onUserScroll) {
+    super();
+    this.scroller = scroller;
+    this.content = content;
+    this.onUserScroll = onUserScroll;
+    this.lo = 0;
+    this.hi = 0;
+    this.suppress = 0;
+
+    this.handleScroll = this.handleScroll.bind(this);
+    scroller.addEventListener("scroll", this.handleScroll, { passive: true });
   }
 
 
@@ -209,21 +232,6 @@ export class Reader {
     const position = this.topPosition();
     fn();
     this.jumpTo(position);
-  }
-
-
-  // 위치에서 시작하는 첫 문장 (PC의 GetFirstVisibleSentence와 같은 규칙)
-  sentenceAt(position) {
-    const rest = this.text.slice(position, position + 400);
-    let end = -1;
-    for (const ch of [".", "!", "?", "。", "！", "？"]) {
-      const k = rest.indexOf(ch);
-      if (k >= 0 && (end < 0 || k < end)) end = k;
-    }
-    let s = end >= 0 ? rest.slice(0, end + 1) : rest.slice(0, 60);
-    s = s.replace(/[\r\n]/g, " ").trim();
-    if (s.length > 50) s = s.slice(0, 50) + "...";
-    return s || "현재 위치";
   }
 
 
