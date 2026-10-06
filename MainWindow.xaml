@@ -856,10 +856,15 @@
                      ScrollViewer.ScrollChanged="NovelText_ScrollChanged"
                      SizeChanged="NovelText_SizeChanged"
                      PreviewMouseWheel="NovelText_MouseWheel"
-                     PreviewMouseLeftButtonDown="NovelText_PreviewMouseLeftButtonDown"
-                     SelectionBrush="#E0A030"
-                     SelectionOpacity="0.55"
-                     IsInactiveSelectionHighlightEnabled="True"/>
+                     PreviewMouseLeftButtonDown="NovelText_PreviewMouseLeftButtonDown"/>
+
+
+            <!-- 찾은 글자 강조. 선택 영역은 찾기 칸에 포커스가 있으면 그려지지 않아
+                 (IsInactiveSelectionHighlightEnabled로도 안 된다) 위에 직접 칠한다. -->
+
+            <Canvas x:Name="SearchMarkLayer"
+                    IsHitTestVisible="False"
+                    ClipToBounds="True"/>
 
 
             <!-- EMPTY -->

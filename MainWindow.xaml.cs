@@ -814,8 +814,13 @@ public partial class MainWindow : Window
     // 지금 화면보다 아래 줄로 가면 그 줄이 화면 맨 아래에 놓여, 화면 맨 위 글자
     // (= 위치의 정의)가 한 화면만큼 앞선다. 다른 기기에서 받은 위치나
     // 북마크로 갈 때 엉뚱한 곳이 보이던 원인. 그 줄을 정확히 맨 위에 둔다.
+    //
+    // below만큼 아래에 둘 수도 있다. ScrollToVerticalOffset은 다음 배치 때
+    // 반영되어 그 전까지 VerticalOffset이 옛 값이므로, 한 번 더 스크롤해
+    // 내리면 옛 위치 기준으로 덮어쓴다. 반드시 한 번에 계산한다.
     private void ScrollLineToTop(
-        int line)
+        int line,
+        double below = 0)
     {
         Rect rect =
             NovelText.GetRectFromCharacterIndex(
@@ -833,7 +838,9 @@ public partial class MainWindow : Window
             host.TranslatePoint(new Point(0, 0), NovelText).Y;
 
         NovelText.ScrollToVerticalOffset(
-            NovelText.VerticalOffset + rect.Top - viewportTop);
+            Math.Max(
+                0,
+                NovelText.VerticalOffset + rect.Top - viewportTop - below));
     }
 
 
@@ -861,6 +868,8 @@ public partial class MainWindow : Window
         object sender,
         ScrollChangedEventArgs e)
     {
+        UpdateSearchMark();
+
         if (_currentBook == null)
             return;
 
@@ -2146,14 +2155,7 @@ public partial class MainWindow : Window
             Visibility.Visible;
 
         // 본문에서 끌어 선택한 글이 있으면 그걸 찾는다
-        // (지금 강조 중인 검색 결과 자체는 제외)
-        bool isCurrentHit =
-            _searchIndex >= 0 &&
-            _searchIndex < _searchHits.Count &&
-            NovelText.SelectionStart == _searchHits[_searchIndex];
-
-        if (NovelText.SelectionLength is > 0 and <= 100 &&
-            !isCurrentHit)
+        if (NovelText.SelectionLength is > 0 and <= 100)
         {
             SearchBox.Text =
                 NovelText.SelectedText.Trim();
@@ -2176,9 +2178,116 @@ public partial class MainWindow : Window
 
         SearchCountText.Text = "";
 
-        // 찾은 글자 강조(= 선택 영역)를 지운다
-        if (NovelText.SelectionLength > 0)
-            NovelText.SelectionLength = 0;
+        UpdateSearchMark();
+    }
+
+
+    // 지금 결과 자리에 반투명 사각형을 칠한다. 줄이 바뀌면 줄마다 하나씩.
+    // 스크롤 · 창 크기 · 글꼴이 바뀌면 ScrollChanged에서 다시 그린다.
+    private void UpdateSearchMark()
+    {
+        SearchMarkLayer.Children.Clear();
+
+        if (_searchIndex < 0 ||
+            _searchIndex >= _searchHits.Count ||
+            !ReferenceEquals(_searchSource, NovelText.Text) ||
+            NovelText.Template?.FindName("PART_ContentHost", NovelText)
+                is not ScrollViewer host)
+        {
+            return;
+        }
+
+        double viewTop =
+            host.TranslatePoint(new Point(0, 0), NovelText).Y;
+
+        double viewBottom =
+            viewTop + host.ViewportHeight;
+
+        int start =
+            _searchHits[_searchIndex];
+
+        Rect line = Rect.Empty;
+
+        for (int k = 0; k < _searchQuery.Length; k++)
+        {
+            Rect lead =
+                NovelText.GetRectFromCharacterIndex(start + k);
+
+            Rect trail =
+                NovelText.GetRectFromCharacterIndex(start + k, true);
+
+            if (lead.IsEmpty)
+                continue;
+
+            Rect glyph =
+                !trail.IsEmpty && Math.Abs(trail.Top - lead.Top) < 1
+                    ? Rect.Union(lead, trail)
+                    : lead;
+
+            if (!line.IsEmpty &&
+                Math.Abs(glyph.Top - line.Top) < 1)
+            {
+                line.Union(glyph);
+                continue;
+            }
+
+            AddSearchMark(line, viewTop, viewBottom);
+
+            line = glyph;
+        }
+
+        AddSearchMark(line, viewTop, viewBottom);
+    }
+
+
+    private void AddSearchMark(
+        Rect rect,
+        double viewTop,
+        double viewBottom)
+    {
+        if (rect.IsEmpty ||
+            rect.Bottom <= viewTop ||
+            rect.Top >= viewBottom)
+        {
+            return;
+        }
+
+        Point at =
+            NovelText.TranslatePoint(
+                rect.TopLeft,
+                SearchMarkLayer);
+
+        var mark =
+            new System.Windows.Shapes.Rectangle
+            {
+                Width = Math.Max(2, rect.Width + 2),
+                Height = rect.Height,
+                RadiusX = 2,
+                RadiusY = 2,
+                Fill = SearchMarkBrush,
+            };
+
+        Canvas.SetLeft(mark, at.X - 1);
+        Canvas.SetTop(mark, at.Y);
+
+        SearchMarkLayer.Children.Add(mark);
+    }
+
+
+    private static readonly Brush SearchMarkBrush =
+        CreateSearchMarkBrush();
+
+
+    private static Brush CreateSearchMarkBrush()
+    {
+        // 웹과 같은 강조색. 글자 위에 덮으므로 반투명
+        var brush =
+            new SolidColorBrush(
+                Color.FromArgb(0x80, 0xE0, 0xA0, 0x30));
+
+        brush.Freeze();
+
+        return brush;
     }
 
 
@@ -2310,16 +2419,14 @@ public partial class MainWindow : Window
             $"{_searchIndex + 1} / {_searchHits.Count}";
 
         RevealSearchHit(
-            _searchHits[_searchIndex],
-            _searchQuery.Length);
+            _searchHits[_searchIndex]);
     }
 
 
-    // 결과 줄을 화면 위 1/3쯤에 두고 선택 영역으로 강조한다.
+    // 결과 줄을 화면 위 1/3쯤에 두고 강조한다.
     // 위치 기록은 MoveToBookmark와 같다 — 사용자가 직접 옮긴 것으로 친다.
     private void RevealSearchHit(
-        int position,
-        int length)
+        int position)
     {
         NovelText.UpdateLayout();
 
@@ -2328,20 +2435,14 @@ public partial class MainWindow : Window
 
         if (line >= 0)
         {
-            ScrollLineToTop(line);
-
-            NovelText.ScrollToVerticalOffset(
-                Math.Max(
-                    0,
-                    NovelText.VerticalOffset -
-                    NovelText.ViewportHeight * SearchRevealAt));
+            ScrollLineToTop(
+                line,
+                NovelText.ViewportHeight * SearchRevealAt);
         }
 
         NovelText.UpdateLayout();
 
-        NovelText.Select(
-            position,
-            length);
+        UpdateSearchMark();
 
         if (_currentBook != null)
         {
