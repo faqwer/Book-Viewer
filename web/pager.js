@@ -54,6 +54,8 @@ export class PagedReader extends TextBase {
     this.flip = null;
     this.drag = null;
     this.resizeTimer = 0;
+    this.pending = null;  // 화면 크기를 못 잡아 아직 못 간 위치
+    this.layoutWait = 0;
 
     this.handlers = {
       pointerdown: e => this.onPointerDown(e),
@@ -265,7 +267,16 @@ export class PagedReader extends TextBase {
   jumpTo(position) {
     if (!this.starts.length) return;
     this.dropFlip();
-    if (!this.layout()) return;
+
+    // 폴드를 접고 펴는 도중이나 앱이 막 다시 열릴 때는 화면 크기가 0일 수 있다.
+    // 이때 그냥 넘어가면 배치가 비어 넘기기가 책 맨 앞부터 시작되고 그 위치가
+    // 저장된다. 크기가 잡힐 때까지 기다렸다가 그 위치로 간다.
+    if (!this.layout()) {
+      this.pending = position;
+      this.waitForLayout();
+      return;
+    }
+    this.pending = null;
 
     // 그 글자에서 시작하는 구간을 배치 → 첫 펼침면이 정확히 그 글자로 시작한다
     position = Math.max(0, Math.min(position, this.text.length));
@@ -275,8 +286,21 @@ export class PagedReader extends TextBase {
   }
 
 
+  waitForLayout() {
+    if (this.layoutWait) return;
+    const tick = () => {
+      this.layoutWait = 0;
+      if (this.pending == null) return;
+      if (this.viewport.clientWidth && this.viewport.clientHeight) this.jumpTo(this.pending);
+      else this.layoutWait = requestAnimationFrame(tick);
+    };
+    this.layoutWait = requestAnimationFrame(tick);
+  }
+
+
+  // 위치를 잡기 전이면 가려던 위치를 돌려준다 (진행률 표시용 — 저장은 app이 ready로 막는다)
   topPosition() {
-    if (!this.ready) return 0;
+    if (!this.ready) return this.pending ?? 0;
     return this.firstPositionOfPage(this.spread * this.cols);
   }
 
@@ -291,6 +315,8 @@ export class PagedReader extends TextBase {
   destroy() {
     this.dropFlip();
     clearTimeout(this.resizeTimer);
+    cancelAnimationFrame(this.layoutWait);
+    this.pending = null;
     for (const [type, fn] of Object.entries(this.handlers)) this.viewport.removeEventListener(type, fn);
     window.removeEventListener("keydown", this.onKey);
     window.removeEventListener("resize", this.onResize);
@@ -305,6 +331,7 @@ export class PagedReader extends TextBase {
 
   // 구간 밖으로 나가면 앞 · 뒤 구간을 배치한다 (spread -1 = 그 구간의 마지막 펼침면)
   targetOf(dir) {
+    if (!this.ready) return null;
     const { winStart: a, winEnd: b } = this;
     const spread = this.spread + dir;
     if (spread < 0) return a > 0 ? { a: this.prevBound(a), b: a, spread: -1 } : null;
@@ -702,7 +729,10 @@ export class PagedReader extends TextBase {
   onResize() {
     clearTimeout(this.resizeTimer);
     this.resizeTimer = setTimeout(() => {
-      if (!this.ready) return;
+      if (!this.ready) {
+        if (this.pending != null) this.jumpTo(this.pending);
+        return;
+      }
       if (this.flip) this.endFlip(this.flip.commit);
       this.relayout(() => {});
     }, 150);
