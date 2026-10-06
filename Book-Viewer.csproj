@@ -9,7 +9,7 @@
     <UseWPF>true</UseWPF>
 
     <!-- 설치 파일 버전 (installer\build.ps1이 읽는다). 배포할 때마다 올린다 -->
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
 
     <!-- exe 파일 자체의 아이콘 (탐색기·바로가기) -->
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
