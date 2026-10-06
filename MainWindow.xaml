@@ -856,7 +856,10 @@
                      ScrollViewer.ScrollChanged="NovelText_ScrollChanged"
                      SizeChanged="NovelText_SizeChanged"
                      PreviewMouseWheel="NovelText_MouseWheel"
-                     PreviewMouseLeftButtonDown="NovelText_PreviewMouseLeftButtonDown"/>
+                     PreviewMouseLeftButtonDown="NovelText_PreviewMouseLeftButtonDown"
+                     SelectionBrush="#E0A030"
+                     SelectionOpacity="0.55"
+                     IsInactiveSelectionHighlightEnabled="True"/>
 
 
             <!-- EMPTY -->
@@ -1348,6 +1351,11 @@
                             Style="{StaticResource IconButton}"
                             Click="Library_Click"/>
 
+                    <Button Content="🔍"
+                            ToolTip="본문 찾기 (Ctrl+F)"
+                            Style="{StaticResource IconButton}"
+                            Click="Search_Click"/>
+
                     <Button Content="🔖"
                             ToolTip="북마크 (Ctrl+B)"
                             Style="{StaticResource IconButton}"
@@ -1371,6 +1379,72 @@
                 </StackPanel>
 
             </Grid>
+
+        </Border>
+
+
+        <!-- ============================= -->
+        <!-- SEARCH BAR -->
+        <!-- ============================= -->
+
+        <!-- 찾은 글자는 NovelText의 선택 영역으로 보여 준다.
+             배너처럼 오버레이로 띄워야 NovelText 크기가 바뀌지 않는다. -->
+
+        <Border Grid.Row="1"
+                x:Name="SearchBar"
+                Visibility="Collapsed"
+                VerticalAlignment="Top"
+                HorizontalAlignment="Right"
+                Margin="0,75,24,0"
+                Padding="10,6,6,6"
+                CornerRadius="8"
+                Panel.ZIndex="110"
+                Background="{DynamicResource ThemePanelSecondaryBrush}"
+                BorderBrush="{DynamicResource ThemeBorderLightBrush}"
+                BorderThickness="1">
+
+            <StackPanel Orientation="Horizontal">
+
+                <TextBox x:Name="SearchBox"
+                         Style="{StaticResource AccountInput}"
+                         Width="220"
+                         Margin="0"
+                         VerticalContentAlignment="Center"
+                         CaretBrush="{DynamicResource ThemeTextPrimaryBrush}"
+                         ToolTip="Enter 다음 · Shift+Enter 이전 · Esc 닫기"
+                         PreviewKeyDown="SearchBox_PreviewKeyDown"
+                         TextChanged="SearchBox_TextChanged"/>
+
+                <TextBlock x:Name="SearchCountText"
+                           MinWidth="76"
+                           TextAlignment="Center"
+                           VerticalAlignment="Center"
+                           Margin="8,0"
+                           Foreground="{DynamicResource ThemeTextMutedBrush}"
+                           FontSize="12"/>
+
+                <Button Content="▲"
+                        ToolTip="이전 (Shift+Enter · Shift+F3)"
+                        Style="{StaticResource IconButton}"
+                        Padding="8,4"
+                        FontSize="11"
+                        Click="SearchPrev_Click"/>
+
+                <Button Content="▼"
+                        ToolTip="다음 (Enter · F3)"
+                        Style="{StaticResource IconButton}"
+                        Padding="8,4"
+                        FontSize="11"
+                        Click="SearchNext_Click"/>
+
+                <Button Content="✕"
+                        ToolTip="닫기 (Esc)"
+                        Style="{StaticResource IconButton}"
+                        Padding="8,4"
+                        FontSize="12"
+                        Click="SearchClose_Click"/>
+
+            </StackPanel>
 
         </Border>
 

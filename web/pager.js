@@ -19,7 +19,7 @@
 // 대칭으로 뒤집혀 뒷면(다음 쪽)이 보이고, 그 자리에는 아래 쪽이 드러난다.
 // 각 조각은 clip-path 다각형으로 자르고, 접힘선을 따라 음영 · 그림자를 칠한다.
 
-import { TextBase } from "./reader.js";
+import { TextBase, markSearch, clearSearchMark } from "./reader.js";
 
 const BLOCK_CHARS = 20000;
 const TWO_PAGE_MIN_WIDTH = 600;
@@ -286,6 +286,32 @@ export class PagedReader extends TextBase {
   }
 
 
+  // 검색 결과 [position, position + length)가 보이는 펼침면으로 가서 강조한다.
+  // 결과 글자에서 바로 쪽을 시작하면 문장 중간부터 읽게 되므로 그 문장 첫머리에서 시작한다.
+  reveal(position, length) {
+    const para = this.starts[this.indexOf(position)];
+    const head = this.text.slice(Math.max(para, position - 200), position);
+    const cut = Math.max(...[".", "!", "?", "。", "！", "？"].map(ch => head.lastIndexOf(ch)));
+    let start = cut >= 0
+      ? position - head.length + cut + 1
+      : position - para <= 200 ? para : position;
+    while (start < position && /\s/.test(this.text[start])) start++;
+
+    this.jumpTo(start);
+    if (!this.ready) return;
+
+    const k = this.indexOf(position) - this.lo;
+    const el = this.flow.children[k];
+    const from = position - this.elStart(k);
+    const range = markSearch(el?.firstChild, from, from + length);
+    if (!range) return;
+
+    // 문단이 길면 결과가 다음 펼침면에 있을 수 있다
+    const spread = Math.floor(this.pageOf(range.getClientRects()[0]) / this.cols);
+    if (spread !== this.spread && spread < this.spreads) this.show(spread);
+  }
+
+
   waitForLayout() {
     if (this.layoutWait) return;
     const tick = () => {
@@ -313,6 +339,7 @@ export class PagedReader extends TextBase {
 
 
   destroy() {
+    clearSearchMark();
     this.dropFlip();
     clearTimeout(this.resizeTimer);
     cancelAnimationFrame(this.layoutWait);

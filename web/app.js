@@ -12,7 +12,7 @@ import {
   fetchBookmarks, addBookmark, deleteBookmark, subscribe,
   uploadBook, DuplicateBookError, removeBook,
 } from "./sync.js";
-import { Reader } from "./reader.js";
+import { Reader, clearSearchMark } from "./reader.js";
 import { PagedReader } from "./pager.js";
 
 const $ = id => document.getElementById(id);
@@ -24,6 +24,7 @@ const state = {
   scrolledSinceOpen: false,
   pendingRemote: null,  // 배너가 묻고 있는 progress 행
   bookmarks: [],
+  search: { query: "", hits: [], index: -1 },
   unsubscribe: null,
 };
 
@@ -377,12 +378,14 @@ function toggleChrome() {
   if (String(getSelection()) !== "") return;
   $("view-reader").classList.toggle("immersive");
   $("sheet").hidden = true;
+  $("search-sheet").hidden = true;
 }
 
 
 function closeReader() {
   hideBanner();
   $("sheet").hidden = true;
+  resetSearch();
   if (state.reader) {
     // 아직 위치를 잡기 전(본문 받는 중)이면 topPosition()이 0이다 — 저장하면 처음으로 되돌아간다
     if (state.reader.ready) savePosition(state.reader.topPosition(), false);
@@ -570,6 +573,113 @@ function onRemoteBookmarks(row) {
 
 
 // =========================================================
+// SEARCH — 본문에서 찾아 그 위치로
+// =========================================================
+
+const MAX_HITS = 1000;
+const SNIPPET = 30;
+
+
+function findAll(text, query) {
+  const re = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+  const hits = [];
+  let m;
+  while ((m = re.exec(text)) && hits.length < MAX_HITS) {
+    hits.push({ position: m.index, length: m[0].length });
+  }
+  return hits;
+}
+
+
+function runSearch(event) {
+  event?.preventDefault();
+  if (!state.reader) return;
+
+  const query = $("search-input").value.trim();
+  $("search-input").blur(); // 폰 키보드를 내려 결과가 보이게
+  if (!query) return;
+
+  const hits = findAll(state.reader.text, query);
+  state.search = { query, hits, index: -1 };
+
+  // 목록은 지금 읽는 곳 다음 결과가 보이게 펼친다
+  const top = state.reader.topPosition();
+  const next = hits.findIndex(h => h.position >= top);
+  renderSearch(next >= 0 ? next : 0);
+}
+
+
+function renderSearch(focus = state.search.index) {
+  const { query, hits } = state.search;
+  const text = state.reader?.text || "";
+  const length = state.reader?.length || 1;
+
+  $("search-status").textContent = !query ? ""
+    : !hits.length ? `'${query}' — 찾지 못했습니다.`
+    : hits.length >= MAX_HITS ? `${MAX_HITS}개 이상 — 처음 ${MAX_HITS}개만 보여 줍니다.`
+    : `${hits.length}개 찾음`;
+
+  const flat = s => s.replace(/[\r\n]+/g, " ");
+  const list = $("search-list");
+  list.replaceChildren(...hits.map((hit, k) => {
+    const from = Math.max(0, hit.position - SNIPPET);
+    const to = Math.min(text.length, hit.position + hit.length + SNIPPET);
+
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="hit-text"><span></span><mark></mark><span></span></span><span class="bm-pct"></span>`;
+    const [before, mark, after] = li.querySelector(".hit-text").children;
+    before.textContent = (from > 0 ? "…" : "") + flat(text.slice(from, hit.position)).trimStart();
+    mark.textContent = flat(text.slice(hit.position, hit.position + hit.length));
+    after.textContent = flat(text.slice(hit.position + hit.length, to)).trimEnd() + (to < text.length ? "…" : "");
+    li.querySelector(".bm-pct").textContent = `${percentOf(hit.position, length).toFixed(0)}%`;
+    li.classList.toggle("current", k === state.search.index);
+    li.addEventListener("click", () => {
+      $("search-sheet").hidden = true;
+      goToHit(k);
+    });
+    return li;
+  }));
+
+  list.children[focus]?.scrollIntoView({ block: "center" });
+}
+
+
+function goToHit(k) {
+  const { hits } = state.search;
+  if (!state.reader || !hits.length) return;
+
+  k = (k + hits.length) % hits.length; // 끝에서 처음으로 돌아간다
+  state.search.index = k;
+  state.reader.reveal(hits[k].position, hits[k].length);
+  savePosition(state.reader.topPosition());
+  updateProgressUi();
+
+  $("search-count").textContent = `${k + 1} / ${hits.length}`;
+  $("search-nav").hidden = false;
+  $("view-reader").classList.add("immersive");
+}
+
+
+function openSearch() {
+  $("sheet").hidden = true;
+  $("search-sheet").hidden = false;
+  renderSearch();
+  if (!state.search.query) $("search-input").focus();
+}
+
+
+function resetSearch() {
+  state.search = { query: "", hits: [], index: -1 };
+  $("search-input").value = "";
+  $("search-list").replaceChildren();
+  $("search-status").textContent = "";
+  $("search-sheet").hidden = true;
+  $("search-nav").hidden = true;
+  clearSearchMark();
+}
+
+
+// =========================================================
 // ROUTING
 // =========================================================
 
@@ -629,10 +739,18 @@ function bindEvents() {
   $("font-plus").addEventListener("click", () => changeFontSize(1));
   $("bookmark-button").addEventListener("click", toggleBookmark);
   $("bookmarks-button").addEventListener("click", () => {
+    $("search-sheet").hidden = true;
     $("sheet").hidden = !$("sheet").hidden;
     if (!$("sheet").hidden) loadBookmarks();
   });
   $("sheet-close").addEventListener("click", () => ($("sheet").hidden = true));
+  $("search-button").addEventListener("click", openSearch);
+  $("search-form").addEventListener("submit", runSearch);
+  $("search-close").addEventListener("click", () => ($("search-sheet").hidden = true));
+  $("search-prev").addEventListener("click", () => goToHit(state.search.index - 1));
+  $("search-next").addEventListener("click", () => goToHit(state.search.index + 1));
+  $("search-count").addEventListener("click", openSearch);
+  $("search-done").addEventListener("click", resetSearch);
   $("banner-continue").addEventListener("click", continueRemote);
   $("banner-dismiss").addEventListener("click", dismissRemote);
 

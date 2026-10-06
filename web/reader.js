@@ -9,6 +9,24 @@
 const CHUNK = 150;      // 한 번에 늘리는 문단 수
 const MAX_RENDERED = 600;
 const EDGE_PX = 2000;   // 이만큼 남으면 미리 늘린다
+const REVEAL_AT = 0.3;  // 검색 결과를 화면 위에서 이만큼 내려온 곳에 둔다
+
+
+// 검색 결과 강조 — CSS Custom Highlight API. DOM을 건드리지 않으므로 위치 계산에 영향이 없다.
+// 지원하지 않는 브라우저에서는 강조 없이 이동만 한다.
+export function markSearch(node, start, end) {
+  if (!globalThis.CSS?.highlights || typeof Highlight === "undefined" || !node) return null;
+  const range = document.createRange();
+  range.setStart(node, Math.max(0, Math.min(start, node.length)));
+  range.setEnd(node, Math.max(0, Math.min(end, node.length)));
+  CSS.highlights.set("bv-search", new Highlight(range));
+  return range;
+}
+
+
+export function clearSearchMark() {
+  globalThis.CSS?.highlights?.delete("bv-search");
+}
 
 
 // 본문과 문단 인덱스 — 스크롤 모드(Reader)와 책 모드(PagedReader)가 함께 쓴다
@@ -143,6 +161,24 @@ export class Reader extends TextBase {
   }
 
 
+  // 검색 결과 [position, position + length)를 화면 위쪽 1/3쯤에 보이고 강조한다
+  reveal(position, length) {
+    this.jumpTo(position);
+
+    const i = this.indexOf(position);
+    const el = this.content.children[i - this.lo];
+    const start = position - this.starts[i];
+    const range = markSearch(el?.firstChild, start, start + length);
+    if (!range) return;
+
+    const rect = range.getBoundingClientRect();
+    const box = this.scroller.getBoundingClientRect();
+    this.quietly(() => {
+      this.scroller.scrollTop += rect.top - box.top - this.scroller.clientHeight * REVEAL_AT;
+    });
+  }
+
+
   // 화면 맨 위 글자의 인덱스
   topPosition() {
     const children = this.content.children;
@@ -241,6 +277,7 @@ export class Reader extends TextBase {
 
 
   destroy() {
+    clearSearchMark();
     this.scroller.removeEventListener("scroll", this.handleScroll);
     this.content.replaceChildren();
   }

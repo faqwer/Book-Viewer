@@ -92,6 +92,7 @@
         <div id="reader-title"></div>
         <div id="reader-progress" class="muted small"></div>
       </div>
+      <button id="search-button" class="icon" aria-label="본문 검색">🔍</button>
       <button id="bookmark-button" class="icon" aria-label="북마크">🔖</button>
       <button id="bookmarks-button" class="icon" aria-label="북마크 목록">☰</button>
     </header>
@@ -120,6 +121,23 @@
       </div>
       <ul id="bookmark-list"></ul>
       <p id="bookmark-empty" class="muted small" hidden>북마크가 없습니다. 🔖 버튼으로 지금 위치를 저장하세요.</p>
+    </div>
+
+    <div id="search-sheet" class="sheet" hidden>
+      <form id="search-form" class="sheet-head search-head">
+        <input id="search-input" type="search" enterkeyhint="search" placeholder="본문에서 찾기" aria-label="찾을 글" autocomplete="off">
+        <button type="submit" class="icon" aria-label="찾기">🔍</button>
+        <button type="button" id="search-close" class="icon" aria-label="닫기">✕</button>
+      </form>
+      <p id="search-status" class="muted small search-status" role="status"></p>
+      <ul id="search-list"></ul>
+    </div>
+
+    <div id="search-nav" class="search-nav" hidden>
+      <button id="search-prev" class="icon" aria-label="이전 결과">‹</button>
+      <button id="search-count" aria-label="검색 결과 목록"></button>
+      <button id="search-next" class="icon" aria-label="다음 결과">›</button>
+      <button id="search-done" class="icon" aria-label="검색 끝내기">✕</button>
     </div>
 
     <div id="loading" class="center loading" hidden><span class="muted">불러오는 중…</span></div>

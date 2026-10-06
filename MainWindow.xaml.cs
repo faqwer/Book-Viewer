@@ -75,6 +75,16 @@ public partial class MainWindow : Window
 
     private bool _closeAfterSync;
 
+    // 본문 찾기 결과. 책이 바뀌면 NovelText.Text 인스턴스가 바뀌므로
+    // 결과를 만든 원문을 들고 있다가 다르면 다시 찾는다.
+    private readonly List<int> _searchHits = new();
+    private string _searchQuery = "";
+    private string? _searchSource;
+    private int _searchIndex = -1;
+
+    // 결과 줄을 화면 위에서 이만큼 내려온 곳에 둔다 — 앞 문맥이 보이게
+    private const double SearchRevealAt = 0.3;
+
 
     // =========================================================
     // CONSTRUCTOR
@@ -1401,6 +1411,8 @@ public partial class MainWindow : Window
 
         HideRemoteBanner();
 
+        CloseSearch();
+
         NovelText.Text = "";
 
         BookTitle.Text = "책을 열어주세요";
@@ -2089,6 +2101,273 @@ public partial class MainWindow : Window
 
 
     // =========================================================
+    // SEARCH
+    // =========================================================
+
+    private void Search_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        OpenSearch();
+    }
+
+
+    private void SearchNext_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        MoveToSearchHit(1);
+    }
+
+
+    private void SearchPrev_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        MoveToSearchHit(-1);
+    }
+
+
+    private void SearchClose_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        CloseSearch();
+        NovelText.Focus();
+    }
+
+
+    private void OpenSearch()
+    {
+        if (_currentBook == null)
+            return;
+
+        SearchBar.Visibility =
+            Visibility.Visible;
+
+        // 본문에서 끌어 선택한 글이 있으면 그걸 찾는다
+        // (지금 강조 중인 검색 결과 자체는 제외)
+        bool isCurrentHit =
+            _searchIndex >= 0 &&
+            _searchIndex < _searchHits.Count &&
+            NovelText.SelectionStart == _searchHits[_searchIndex];
+
+        if (NovelText.SelectionLength is > 0 and <= 100 &&
+            !isCurrentHit)
+        {
+            SearchBox.Text =
+                NovelText.SelectedText.Trim();
+        }
+
+        SearchBox.Focus();
+        SearchBox.SelectAll();
+    }
+
+
+    private void CloseSearch()
+    {
+        SearchBar.Visibility =
+            Visibility.Collapsed;
+
+        _searchHits.Clear();
+        _searchQuery = "";
+        _searchSource = null;
+        _searchIndex = -1;
+
+        SearchCountText.Text = "";
+
+        // 찾은 글자 강조(= 선택 영역)를 지운다
+        if (NovelText.SelectionLength > 0)
+            NovelText.SelectionLength = 0;
+    }
+
+
+    private void SearchBox_TextChanged(
+        object sender,
+        TextChangedEventArgs e)
+    {
+        // 결과는 Enter에서 새로 찾는다. 지난 결과 수가 남아 헷갈리지 않게 비운다
+        if (SearchBox.Text.Trim() != _searchQuery)
+            SearchCountText.Text = "";
+    }
+
+
+    private void SearchBox_PreviewKeyDown(
+        object sender,
+        KeyEventArgs e)
+    {
+        bool shift =
+            Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+
+        if (e.Key == Key.Enter ||
+            e.Key == Key.F3)
+        {
+            MoveToSearchHit(shift ? -1 : 1);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            CloseSearch();
+            NovelText.Focus();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F &&
+                 Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            SearchBox.SelectAll();
+            e.Handled = true;
+        }
+    }
+
+
+    // 검색어나 책이 바뀌었으면 다시 찾고, 지금 읽는 곳 바로 다음
+    // (이전 방향이면 바로 앞) 결과로 갈 수 있게 _searchIndex를 맞춘다.
+    private void RefreshSearchHits(
+        int direction)
+    {
+        string query =
+            SearchBox.Text.Trim();
+
+        string text =
+            NovelText.Text;
+
+        if (query == _searchQuery &&
+            ReferenceEquals(text, _searchSource))
+        {
+            return;
+        }
+
+        _searchHits.Clear();
+        _searchQuery = query;
+        _searchSource = text;
+        _searchIndex = -1;
+
+        if (query.Length == 0)
+            return;
+
+        int i =
+            text.IndexOf(query, StringComparison.OrdinalIgnoreCase);
+
+        while (i >= 0)
+        {
+            _searchHits.Add(i);
+
+            i = i + query.Length < text.Length
+                ? text.IndexOf(query, i + query.Length, StringComparison.OrdinalIgnoreCase)
+                : -1;
+        }
+
+        if (_searchHits.Count == 0)
+            return;
+
+        int top =
+            _currentBook?.LastPosition ?? 0;
+
+        int next =
+            _searchHits.FindIndex(h => h >= top);
+
+        if (next < 0)
+            next = _searchHits.Count;
+
+        // MoveToSearchHit이 direction을 더하므로 한 칸 물려 둔다
+        _searchIndex =
+            direction > 0 ? next - 1 : next;
+    }
+
+
+    private void MoveToSearchHit(
+        int direction)
+    {
+        if (_currentBook == null)
+            return;
+
+        if (SearchBar.Visibility != Visibility.Visible)
+        {
+            OpenSearch();
+            return;
+        }
+
+        RefreshSearchHits(direction);
+
+        if (_searchQuery.Length == 0)
+        {
+            SearchCountText.Text = "";
+            return;
+        }
+
+        if (_searchHits.Count == 0)
+        {
+            SearchCountText.Text = "없음";
+            return;
+        }
+
+        // 끝에서 처음으로, 처음에서 끝으로 돈다
+        _searchIndex =
+            (_searchIndex + direction + _searchHits.Count) %
+            _searchHits.Count;
+
+        SearchCountText.Text =
+            $"{_searchIndex + 1} / {_searchHits.Count}";
+
+        RevealSearchHit(
+            _searchHits[_searchIndex],
+            _searchQuery.Length);
+    }
+
+
+    // 결과 줄을 화면 위 1/3쯤에 두고 선택 영역으로 강조한다.
+    // 위치 기록은 MoveToBookmark와 같다 — 사용자가 직접 옮긴 것으로 친다.
+    private void RevealSearchHit(
+        int position,
+        int length)
+    {
+        NovelText.UpdateLayout();
+
+        int line =
+            GetLineFromPosition(position);
+
+        if (line >= 0)
+        {
+            ScrollLineToTop(line);
+
+            NovelText.ScrollToVerticalOffset(
+                Math.Max(
+                    0,
+                    NovelText.VerticalOffset -
+                    NovelText.ViewportHeight * SearchRevealAt));
+        }
+
+        NovelText.UpdateLayout();
+
+        NovelText.Select(
+            position,
+            length);
+
+        if (_currentBook != null)
+        {
+            _currentBook.LastPosition =
+                GetTopVisiblePosition();
+
+            _currentBook.LastReadTime =
+                DateTime.Now;
+
+            _currentBook.PositionUpdatedAt =
+                SyncService.Now();
+
+            _scrolledSinceOpen = true;
+
+            HideRemoteBanner();
+
+            ScheduleSyncPush(TimeSpan.FromSeconds(5));
+        }
+
+        UpdateProgress();
+
+        ScheduleLibrarySave();
+    }
+
+
+    // =========================================================
     // KEYBOARD - PREVIEW
     // =========================================================
 
@@ -2221,6 +2500,40 @@ public partial class MainWindow : Window
         if (e.Key == Key.F11)
         {
             ToggleFullscreen();
+
+            e.Handled = true;
+            return;
+        }
+
+
+        if (Keyboard.Modifiers ==
+                ModifierKeys.Control &&
+            e.Key == Key.F)
+        {
+            OpenSearch();
+
+            e.Handled = true;
+            return;
+        }
+
+
+        // 찾기 막대가 열려 있으면 본문을 보면서도 F3으로 넘긴다
+        if (e.Key == Key.F3 &&
+            SearchBar.Visibility == Visibility.Visible)
+        {
+            MoveToSearchHit(
+                Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? -1 : 1);
+
+            e.Handled = true;
+            return;
+        }
+
+
+        if (e.Key == Key.Escape &&
+            SearchBar.Visibility == Visibility.Visible)
+        {
+            CloseSearch();
+            NovelText.Focus();
 
             e.Handled = true;
             return;
