@@ -34,7 +34,7 @@
         <!-- ============================= -->
 
         <SolidColorBrush x:Key="ThemeWindowBackgroundBrush"
-                         Color="#181818"/>
+                         Color="#1B1A18"/>
 
         <SolidColorBrush x:Key="ThemePanelBackgroundBrush"
                          Color="#202020"/>
@@ -49,7 +49,7 @@
                          Color="#383838"/>
 
         <SolidColorBrush x:Key="ThemeTitleBarBackgroundBrush"
-                         Color="#181818"/>
+                         Color="#1B1A18"/>
 
         <SolidColorBrush x:Key="ThemeTitleBarForegroundBrush"
                          Color="#EEEEEE"/>
@@ -76,10 +76,10 @@
                          Color="#555555"/>
 
         <SolidColorBrush x:Key="ThemeReaderBackgroundBrush"
-                         Color="#181818"/>
+                         Color="#1B1A18"/>
 
         <SolidColorBrush x:Key="ThemeReaderTextBrush"
-                         Color="#DADADA"/>
+                         Color="#C2BDB3"/>
 
         <SolidColorBrush x:Key="ThemeButtonBackgroundBrush"
                          Color="Transparent"/>

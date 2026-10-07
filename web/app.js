@@ -73,7 +73,7 @@ function toggleTheme() {
   const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
   const apply = () => {
     document.documentElement.dataset.theme = next;
-    document.querySelector('meta[name="theme-color"]').content = next === "light" ? "#f5f5f5" : "#181818";
+    document.querySelector('meta[name="theme-color"]').content = next === "light" ? "#f1e9d8" : "#1b1a18";
   };
   state.reader ? state.reader.relayout(apply) : apply();
   try { localStorage.setItem("bv:theme", next); } catch {}

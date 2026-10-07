@@ -1912,7 +1912,8 @@ public partial class MainWindow : Window
         if (_darkMode)
         {
             SetTheme(
-                window: "#181818",
+                // 본문은 순백 · 순흑을 피한 따뜻한 색 — 대비 약 9:1 (기존 13:1은 오래 읽으면 눈이 시리다)
+                window: "#1B1A18",
                 panel: "#202020",
                 panelSecondary: "#292929",
                 border: "#303030",
@@ -1922,8 +1923,8 @@ public partial class MainWindow : Window
                 tertiary: "#999999",
                 muted: "#777777",
                 disabled: "#555555",
-                readerBackground: "#181818",
-                readerText: "#DADADA",
+                readerBackground: "#1B1A18",
+                readerText: "#C2BDB3",
                 hover: "#303030",
                 selected: "#383838",
                 caret: "#FFFFFF");
@@ -1931,7 +1932,8 @@ public partial class MainWindow : Window
         else
         {
             SetTheme(
-                window: "#F5F5F5",
+                // 흰 종이 대신 미색 종이 — 대비 약 10:1, 눈부심이 덜하다
+                window: "#F1E9D8",
                 panel: "#FFFFFF",
                 panelSecondary: "#F0F0F0",
                 border: "#DDDDDD",
@@ -1941,8 +1943,8 @@ public partial class MainWindow : Window
                 tertiary: "#666666",
                 muted: "#888888",
                 disabled: "#AAAAAA",
-                readerBackground: "#F5F5F5",
-                readerText: "#303030",
+                readerBackground: "#F1E9D8",
+                readerText: "#3D362C",
                 hover: "#E5E5E5",
                 selected: "#DCDCDC",
                 caret: "#333333");
