@@ -590,8 +590,9 @@ public partial class MainWindow : Window
     {
         contextMenu.Items.Clear();
 
-        // 도서관 공개는 내가 올린 책만. 아직 클라우드에 연결되지 않은 책은 동기화 뒤에
-        if (_sync.IsSignedIn &&
+        // 도서관 공개는 내가 올린 책만. 아직 클라우드에 연결되지 않은 책은 동기화 뒤에.
+        // 생성자의 첫 BuildBookList는 _sync를 만들기 전에 돈다 — 메뉴는 열 때 다시 채운다.
+        if (_sync is { IsSignedIn: true } &&
             _sync.State != SyncState.PendingApproval &&
             _sync.IsMine(book))
         {
